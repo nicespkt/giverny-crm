@@ -7,6 +7,7 @@ export const Dashboard = () => {
   const [orders, setOrders] = useState<Order[]>([]);
   const [queue, setQueue] = useState<ProductionQueueItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [dateFilter, setDateFilter] = useState<'today' | 'yesterday' | '3days' | 'all'>('today');
 
   useEffect(() => {
     loadData();
@@ -29,6 +30,31 @@ export const Dashboard = () => {
     }
   };
 
+  const filterOrdersByDate = (orderList: Order[]) => {
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+    return orderList.filter(o => {
+      const orderDate = new Date(o.created_at);
+      const orderDay = new Date(orderDate.getFullYear(), orderDate.getMonth(), orderDate.getDate());
+
+      if (dateFilter === 'today') {
+        return orderDay.getTime() === today.getTime();
+      } else if (dateFilter === 'yesterday') {
+        const yesterday = new Date(today);
+        yesterday.setDate(yesterday.getDate() - 1);
+        return orderDay.getTime() === yesterday.getTime();
+      } else if (dateFilter === '3days') {
+        const threeDaysAgo = new Date(today);
+        threeDaysAgo.setDate(threeDaysAgo.getDate() - 3);
+        return orderDay.getTime() >= threeDaysAgo.getTime();
+      }
+      return true; // all
+    });
+  };
+
+  const filteredOrders = filterOrdersByDate(orders);
+
   const todayOrders = orders.filter(o => {
     const orderDate = new Date(o.created_at);
     const today = new Date();
@@ -40,6 +66,30 @@ export const Dashboard = () => {
   const completedToday = todayOrders.filter(o => o.status === 'COMPLETED');
 
   const todayRevenue = completedToday.reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
+
+  const getTimeDuration = (order: Order) => {
+    const start = new Date(order.created_at);
+    const end = order.status === 'COMPLETED' && order.updated_at
+      ? new Date(order.updated_at)
+      : new Date();
+
+    const diffMs = end.getTime() - start.getTime();
+    const diffMins = Math.floor(diffMs / 60000);
+    const diffHours = Math.floor(diffMins / 60);
+    const remainingMins = diffMins % 60;
+
+    if (order.status === 'COMPLETED') {
+      if (diffHours > 0) {
+        return `${diffHours}h ${remainingMins}m`;
+      }
+      return `${diffMins}m`;
+    } else {
+      if (diffHours > 0) {
+        return `${diffHours}h ${remainingMins}m ago`;
+      }
+      return `${diffMins}m ago`;
+    }
+  };
 
   if (isLoading) {
     return (
@@ -187,6 +237,80 @@ export const Dashboard = () => {
             </div>
           )}
         </div>
+      </div>
+
+      <div className="card" style={{ marginTop: '1.5rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1.5rem', borderBottom: '1px solid var(--border-color)' }}>
+          <h2 style={{ fontSize: '1.25rem', fontWeight: '600', margin: 0 }}>All Orders</h2>
+          <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <button
+              onClick={() => setDateFilter('today')}
+              className={`btn btn-sm ${dateFilter === 'today' ? 'btn-primary' : 'btn-secondary'}`}
+            >
+              Today
+            </button>
+            <button
+              onClick={() => setDateFilter('3days')}
+              className={`btn btn-sm ${dateFilter === '3days' ? 'btn-primary' : 'btn-secondary'}`}
+            >
+              Last 3 Days
+            </button>
+            <button
+              onClick={() => setDateFilter('all')}
+              className={`btn btn-sm ${dateFilter === 'all' ? 'btn-primary' : 'btn-secondary'}`}
+            >
+              All
+            </button>
+          </div>
+        </div>
+        {filteredOrders.length === 0 ? (
+          <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)' }}>
+            No orders yet
+          </div>
+        ) : (
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead>
+                <tr style={{ borderBottom: '2px solid var(--border-color)' }}>
+                  <th style={{ padding: '1rem', textAlign: 'left', fontWeight: '600' }}>Order Number</th>
+                  <th style={{ padding: '1rem', textAlign: 'left', fontWeight: '600' }}>Status</th>
+                  <th style={{ padding: '1rem', textAlign: 'left', fontWeight: '600' }}>Duration</th>
+                  <th style={{ padding: '1rem', textAlign: 'left', fontWeight: '600' }}>Time</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredOrders.map((order) => (
+                  <tr
+                    key={order.id}
+                    style={{
+                      borderBottom: '1px solid var(--border-color)',
+                      transition: 'background-color 0.2s'
+                    }}
+                  >
+                    <td style={{ padding: '1rem', fontWeight: '500' }}>
+                      {order.order_number}
+                    </td>
+                    <td style={{ padding: '1rem' }}>
+                      <span className={`badge ${
+                        order.status === 'COMPLETED' ? 'badge-success' :
+                        order.status === 'IN_PRODUCTION' ? 'badge-primary' :
+                        'badge-secondary'
+                      }`}>
+                        {order.status}
+                      </span>
+                    </td>
+                    <td style={{ padding: '1rem', fontWeight: '500', color: order.status === 'COMPLETED' ? 'var(--success)' : 'var(--warning)' }}>
+                      {getTimeDuration(order)}
+                    </td>
+                    <td style={{ padding: '1rem', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
+                      {new Date(order.created_at).toLocaleString()}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </Layout>
   );
