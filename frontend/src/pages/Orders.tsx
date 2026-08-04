@@ -1,4 +1,4 @@
-import { useState, useEffect, type FormEvent } from 'react';
+import { useState, useEffect } from 'react';
 import type { Order, MenuItem } from '../types';
 import { ordersAPI, menusAPI } from '../services/api';
 import { Layout } from '../components/Layout';
@@ -7,16 +7,24 @@ export const Orders = () => {
   const [orders, setOrders] = useState<Order[]>([]);
   const [menus, setMenus] = useState<MenuItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [showCreateForm, setShowCreateForm] = useState(false);
-
-  const [formData, setFormData] = useState({
-    customer_name: '',
-    notes: '',
-    items: [] as Array<{ menu_id: number; quantity: number }>,
+  
+  // POS Mode State
+  const [isPOSMode, setIsPOSMode] = useState(false);
+  const [activeCategory, setActiveCategory] = useState<string>('ทั้งหมด');
+  const [cartItems, setCartItems] = useState<Array<{ menu_id: number; quantity: number; notes: string; menu_name: string }>>([]);
+  const [showCart, setShowCart] = useState(false);
+  
+  // Add Item Modal State
+  const [itemModal, setItemModal] = useState<{ isOpen: boolean; menu: MenuItem | null; quantity: number; notes: string }>({
+    isOpen: false,
+    menu: null,
+    quantity: 1,
+    notes: ''
   });
 
-  const [selectedMenu, setSelectedMenu] = useState('');
-  const [quantity, setQuantity] = useState(1);
+  // Form Data (Customer Info)
+  const [customerName, setCustomerName] = useState('');
+  const [orderNotes, setOrderNotes] = useState('');
 
   useEffect(() => {
     loadData();
@@ -37,43 +45,72 @@ export const Orders = () => {
     }
   };
 
-  const handleAddItem = () => {
-    if (!selectedMenu) return;
+  const categories = ['ทั้งหมด', ...Array.from(new Set(menus.map(m => m.category)))];
+  const filteredMenus = activeCategory === 'ทั้งหมด' ? menus : menus.filter(m => m.category === activeCategory);
 
-    const menuId = parseInt(selectedMenu);
-    const existingIndex = formData.items.findIndex(item => item.menu_id === menuId);
+  const openItemModal = (menu: MenuItem) => {
+    setItemModal({
+      isOpen: true,
+      menu,
+      quantity: 1,
+      notes: ''
+    });
+  };
 
+  const handleAddToCart = () => {
+    if (!itemModal.menu) return;
+    
+    // Check if exactly same item and notes exists
+    const existingIndex = cartItems.findIndex(item => item.menu_id === itemModal.menu!.id && item.notes === itemModal.notes);
+    
     if (existingIndex >= 0) {
-      const newItems = [...formData.items];
-      newItems[existingIndex].quantity += quantity;
-      setFormData({ ...formData, items: newItems });
+      const newItems = [...cartItems];
+      newItems[existingIndex].quantity += itemModal.quantity;
+      setCartItems(newItems);
     } else {
-      setFormData({
-        ...formData,
-        items: [...formData.items, { menu_id: menuId, quantity }]
-      });
+      setCartItems([
+        ...cartItems, 
+        { 
+          menu_id: itemModal.menu.id, 
+          quantity: itemModal.quantity, 
+          notes: itemModal.notes,
+          menu_name: itemModal.menu.name
+        }
+      ]);
     }
-
-    setSelectedMenu('');
-    setQuantity(1);
+    
+    setItemModal({ isOpen: false, menu: null, quantity: 1, notes: '' });
   };
 
-  const handleRemoveItem = (index: number) => {
-    const newItems = formData.items.filter((_, i) => i !== index);
-    setFormData({ ...formData, items: newItems });
+  const handleRemoveFromCart = (index: number) => {
+    const newItems = cartItems.filter((_, i) => i !== index);
+    setCartItems(newItems);
   };
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (formData.items.length === 0) {
+  const handleSubmitOrder = async () => {
+    if (cartItems.length === 0) {
       alert('Please add at least one item');
       return;
     }
 
     try {
-      await ordersAPI.create(formData);
-      setFormData({ customer_name: '', notes: '', items: [] });
-      setShowCreateForm(false);
+      await ordersAPI.create({
+        customer_name: customerName,
+        notes: orderNotes,
+        items: cartItems.map(item => ({
+          menu_id: item.menu_id,
+          quantity: item.quantity,
+          notes: item.notes
+        }))
+      });
+      
+      // Reset State
+      setCartItems([]);
+      setCustomerName('');
+      setOrderNotes('');
+      setShowCart(false);
+      setIsPOSMode(false);
+      
       await loadData();
       alert('Order created successfully');
     } catch (err: any) {
@@ -81,20 +118,7 @@ export const Orders = () => {
     }
   };
 
-  const getMenuName = (menuId: number) => {
-    return menus.find(m => m.id === menuId)?.name || 'Unknown';
-  };
-
-  const getMenuPrice = (menuId: number) => {
-    return menus.find(m => m.id === menuId)?.price || 0;
-  };
-
-  const calculateTotal = () => {
-    return formData.items.reduce((sum, item) => {
-      const price = getMenuPrice(item.menu_id);
-      return sum + (price * item.quantity);
-    }, 0);
-  };
+  const totalItems = cartItems.reduce((sum, item) => sum + item.quantity, 0);
 
   if (isLoading) {
     return (
@@ -104,134 +128,189 @@ export const Orders = () => {
     );
   }
 
+
+
+  // NORMAL ORDERS LIST VIEW
   return (
     <Layout>
-      <div className="page-header">
-        <h1 className="page-title">Orders</h1>
-        <button
-          onClick={() => setShowCreateForm(!showCreateForm)}
-          className="btn btn-primary"
-        >
-          {showCreateForm ? 'Cancel' : 'Create Order'}
-        </button>
-      </div>
-
-      {showCreateForm && (
-        <div className="card" style={{ marginBottom: '1.5rem' }}>
-          <h2 className="card-header">Create New Order</h2>
-          <form onSubmit={handleSubmit}>
-            <div className="form-group">
-              <label className="form-label">Notes</label>
-              <input
-                type="text"
-                className="form-input"
-                value={formData.notes}
-                onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                placeholder="Order notes (optional)"
-              />
-            </div>
-
-            <div className="form-group" style={{ marginTop: '1rem' }}>
-              <label className="form-label">Add Menu Items</label>
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
-                <select
-                  className="form-select"
-                  value={selectedMenu}
-                  onChange={(e) => setSelectedMenu(e.target.value)}
-                  style={{ flex: 2 }}
-                >
-                  <option value="">Select menu</option>
-                  {menus.map(menu => (
-                    <option key={menu.id} value={menu.id}>
-                      {menu.name} - ฿{Number(menu.price).toFixed(2)}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="number"
-                  min="1"
-                  className="form-input"
-                  value={quantity}
-                  onChange={(e) => setQuantity(parseInt(e.target.value) || 1)}
-                  style={{ width: '100px' }}
-                />
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={handleAddItem}
-                  disabled={!selectedMenu}
-                >
-                  Add
-                </button>
+      {/* POS MODAL POPUP */}
+      {isPOSMode && (
+        <div className="modal-backdrop" onClick={() => setIsPOSMode(false)}>
+          <div className="modal" style={{ maxWidth: '600px', width: '95%', height: '85vh', display: 'flex', flexDirection: 'column', backgroundColor: 'var(--bg-primary)', position: 'relative', overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
+            
+            {/* POS Header */}
+            <div style={{ padding: '1rem', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', backgroundColor: 'var(--bg-secondary)', gap: '1rem' }}>
+              <button onClick={() => setIsPOSMode(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)' }}>
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+              </button>
+              <div style={{ flex: 1, fontSize: '1.125rem', fontWeight: 'bold' }}>สร้างออเดอร์ใหม่</div>
+              <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
+                {new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}
               </div>
             </div>
 
-            {formData.items.length > 0 && (
-              <div style={{ marginTop: '1rem' }}>
-                <h3 style={{ fontSize: '0.9375rem', fontWeight: '600', marginBottom: '0.75rem' }}>
-                  Order Items
-                </h3>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                  {formData.items.map((item, index) => (
-                    <div
-                      key={index}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        padding: '0.75rem',
-                        backgroundColor: 'var(--bg-tertiary)',
-                        borderRadius: '0.5rem'
-                      }}
-                    >
-                      <div>
-                        <span style={{ fontWeight: '500' }}>{getMenuName(item.menu_id)}</span>
-                        <span style={{ color: 'var(--text-secondary)', marginLeft: '0.5rem' }}>
-                          x{item.quantity}
-                        </span>
-                      </div>
+            {/* Categories Horizontal Scroll */}
+            <div style={{ overflowX: 'auto', whiteSpace: 'nowrap', padding: '0.75rem 1rem', borderBottom: '1px solid var(--border-color)', backgroundColor: 'var(--bg-secondary)', display: 'flex', gap: '0.5rem', scrollbarWidth: 'none', flexShrink: 0 }}>
+              {categories.map(cat => (
+                <button
+                  key={cat}
+                  onClick={() => setActiveCategory(cat)}
+                  className={`badge ${activeCategory === cat ? 'badge-primary' : 'badge-secondary'}`}
+                  style={{ padding: '0.5rem 1rem', fontSize: '0.875rem', cursor: 'pointer', borderRadius: '20px', border: activeCategory === cat ? 'none' : '1px solid var(--border-color)' }}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+
+            {/* Menu List */}
+            <div style={{ flex: 1, overflowY: 'auto', padding: '1rem', paddingBottom: '70px', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              {filteredMenus.map(menu => (
+                <div key={menu.id} className="card" style={{ padding: '0.75rem', display: 'flex', alignItems: 'center', gap: '1rem', backgroundColor: 'var(--bg-secondary)' }}>
+                  {menu.image_url ? (
+                    <img src={menu.image_url} alt={menu.name} style={{ width: '60px', height: '60px', objectFit: 'cover', borderRadius: '0.5rem' }} />
+                  ) : (
+                    <div style={{ width: '60px', height: '60px', backgroundColor: 'var(--bg-tertiary)', borderRadius: '0.5rem', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-tertiary)' }}>
+                      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+                    </div>
+                  )}
+                  
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontWeight: '600', fontSize: '1rem' }}>{menu.name}</div>
+                    <div style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>{menu.category}</div>
+                  </div>
+                  
+                  <button 
+                    onClick={() => openItemModal(menu)}
+                    className="btn btn-primary btn-sm"
+                    style={{ borderRadius: '20px', padding: '0.35rem 1rem' }}
+                  >
+                    เพิ่ม
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            {/* Bottom Sticky Bar */}
+            <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: 'var(--bg-secondary)', borderTop: '1px solid var(--border-color)', display: 'flex', padding: '0', height: '60px', zIndex: 10 }}>
+              <button 
+                onClick={() => setShowCart(true)}
+                style={{ flex: 1, background: 'var(--primary)', color: 'white', border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1rem', fontWeight: '600', cursor: 'pointer', gap: '0.5rem' }}
+                disabled={totalItems === 0}
+              >
+                สั่งออเดอร์ {totalItems > 0 && <span className="badge" style={{ backgroundColor: 'white', color: 'var(--primary)' }}>{totalItems}</span>}
+              </button>
+            </div>
+
+            {/* Add Item Modal */}
+            {itemModal.isOpen && itemModal.menu && (
+              <div className="modal-backdrop" onClick={() => setItemModal({ isOpen: false, menu: null, quantity: 1, notes: '' })} style={{ zIndex: 1100 }}>
+                <div className="modal" style={{ maxWidth: '350px', width: '90%', margin: 'auto' }} onClick={e => e.stopPropagation()}>
+                  <div className="modal-header">
+                    <h3 className="modal-title">{itemModal.menu.name}</h3>
+                    <button onClick={() => setItemModal({ isOpen: false, menu: null, quantity: 1, notes: '' })} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)' }}>
+                      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                    </button>
+                  </div>
+                  <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+                    <div>
+                      <label className="form-label">จำนวน</label>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                        <span style={{ fontWeight: '600' }}>
-                          ฿{(getMenuPrice(item.menu_id) * item.quantity).toFixed(2)}
-                        </span>
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm"
-                          onClick={() => handleRemoveItem(index)}
+                        <button 
+                          onClick={() => setItemModal({...itemModal, quantity: Math.max(1, itemModal.quantity - 1)})}
+                          className="btn btn-secondary" style={{ width: '40px', height: '40px', padding: 0, justifyContent: 'center' }}
                         >
-                          Remove
+                          -
+                        </button>
+                        <span style={{ fontSize: '1.25rem', fontWeight: '600', minWidth: '30px', textAlign: 'center' }}>{itemModal.quantity}</span>
+                        <button 
+                          onClick={() => setItemModal({...itemModal, quantity: itemModal.quantity + 1})}
+                          className="btn btn-secondary" style={{ width: '40px', height: '40px', padding: 0, justifyContent: 'center' }}
+                        >
+                          +
                         </button>
                       </div>
                     </div>
-                  ))}
-                </div>
-                <div style={{
-                  marginTop: '1rem',
-                  padding: '0.75rem',
-                  backgroundColor: 'var(--primary-light)',
-                  borderRadius: '0.5rem',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  fontWeight: '600'
-                }}>
-                  <span>Total</span>
-                  <span>฿{calculateTotal().toFixed(2)}</span>
+                    <div>
+                      <label className="form-label">หมายเหตุ (Notes)</label>
+                      <textarea 
+                        className="form-input" 
+                        rows={3} 
+                        placeholder=""
+                        value={itemModal.notes}
+                        onChange={(e) => setItemModal({...itemModal, notes: e.target.value})}
+                      />
+                    </div>
+                    <button className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', padding: '0.875rem' }} onClick={handleAddToCart}>
+                      ยืนยัน
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
 
-            <div style={{ marginTop: '1.5rem' }}>
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={formData.items.length === 0}
-              >
-                Create Order
-              </button>
-            </div>
-          </form>
+            {/* Cart Modal / Drawer */}
+            {showCart && (
+              <div className="modal-backdrop" onClick={() => setShowCart(false)} style={{ zIndex: 1100 }}>
+                <div className="modal" style={{ maxWidth: '400px', width: '100%', height: '80vh', marginTop: 'auto', borderBottomLeftRadius: '0', borderBottomRightRadius: '0', display: 'flex', flexDirection: 'column' }} onClick={e => e.stopPropagation()}>
+                  <div className="modal-header">
+                    <h3 className="modal-title">สรุปรายการ ({totalItems})</h3>
+                    <button onClick={() => setShowCart(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)' }}>
+                      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                    </button>
+                  </div>
+                  <div className="modal-body" style={{ flex: 1, overflowY: 'auto', padding: '1rem' }}>
+                    {cartItems.length === 0 ? (
+                      <div style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '2rem' }}>ไม่มีรายการ</div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                        {cartItems.map((item, index) => (
+                          <div key={index} style={{ padding: '0.75rem', backgroundColor: 'var(--bg-tertiary)', borderRadius: '0.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                            <div>
+                              <div style={{ fontWeight: '600' }}>{item.menu_name} <span style={{ color: 'var(--primary)', marginLeft: '0.5rem' }}>x{item.quantity}</span></div>
+                              {item.notes && <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>หมายเหตุ: {item.notes}</div>}
+                            </div>
+                            <button onClick={() => handleRemoveFromCart(index)} style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: '0.25rem' }}>
+                              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div className="modal-footer" style={{ flexDirection: 'column', gap: '1rem', padding: '1rem' }}>
+                    <input 
+                      type="text" 
+                      className="form-input" 
+                      placeholder="ชื่อลูกค้า (Customer Name)" 
+                      value={customerName}
+                      onChange={e => setCustomerName(e.target.value)}
+                    />
+                    <button 
+                      className="btn btn-primary" 
+                      style={{ width: '100%', justifyContent: 'center', padding: '0.875rem' }} 
+                      onClick={handleSubmitOrder}
+                      disabled={cartItems.length === 0}
+                    >
+                      ยืนยันการสั่งออเดอร์
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
+
+      <div className="page-header">
+        <h1 className="page-title">Orders</h1>
+        <button
+          onClick={() => setIsPOSMode(true)}
+          className="btn btn-primary"
+        >
+          Create Order
+        </button>
+      </div>
 
       <div className="card">
         <h2 className="card-header">All Orders</h2>
@@ -264,9 +343,6 @@ export const Orders = () => {
                     }`}>
                       {order.status}
                     </span>
-                    <div style={{ marginTop: '0.5rem', fontWeight: '600', fontSize: '1.125rem' }}>
-                      ฿{Number(order.total_amount).toFixed(2)}
-                    </div>
                   </div>
                 </div>
 
@@ -292,7 +368,6 @@ export const Orders = () => {
                         }}
                       >
                         <span>{item.menu_name} x{item.quantity}</span>
-                        <span>฿{Number(item.subtotal).toFixed(2)}</span>
                       </div>
                     ))}
                   </div>

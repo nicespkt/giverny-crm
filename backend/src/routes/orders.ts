@@ -1,14 +1,15 @@
 import { Router } from 'express';
 import pool from '../db';
-import { CreateOrderRequest, UserRole } from '../types';
+import { CreateOrderRequest, Permission } from '../types';
 import { authenticate, authorize, AuthRequest } from '../middleware/auth';
 
 const router = Router();
 
+// All orders routes require authentication
 router.use(authenticate);
 
-// Get all orders
-router.get('/', async (req: AuthRequest, res) => {
+// Get all orders (Accessible by ORDERS and DASHBOARD)
+router.get('/', authorize(Permission.ORDERS, Permission.DASHBOARD), async (req: AuthRequest, res) => {
   try {
     const result = await pool.query(`
       SELECT o.*, u.username as created_by_username
@@ -35,8 +36,8 @@ router.get('/', async (req: AuthRequest, res) => {
   }
 });
 
-// Get single order
-router.get('/:id', async (req, res) => {
+// Get single order (Accessible by ORDERS and DASHBOARD)
+router.get('/:id', authorize(Permission.ORDERS, Permission.DASHBOARD), async (req, res) => {
   try {
     const orderId = parseInt(req.params.id);
     const result = await pool.query(`
@@ -65,8 +66,8 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// Create order
-router.post('/', async (req: AuthRequest, res) => {
+// Create order (Requires ORDERS permission)
+router.post('/', authorize(Permission.ORDERS), async (req: AuthRequest, res) => {
   const client = await pool.connect();
   try {
     const { customer_name, notes, items }: CreateOrderRequest = req.body;
@@ -102,9 +103,9 @@ router.post('/', async (req: AuthRequest, res) => {
       totalAmount += subtotal;
 
       await client.query(`
-        INSERT INTO order_items (order_id, menu_id, quantity, unit_price, subtotal)
-        VALUES ($1, $2, $3, $4, $5)
-      `, [order.id, item.menu_id, item.quantity, menuData.price, subtotal]);
+        INSERT INTO order_items (order_id, menu_id, quantity, unit_price, subtotal, notes)
+        VALUES ($1, $2, $3, $4, $5, $6)
+      `, [order.id, item.menu_id, item.quantity, menuData.price, subtotal, item.notes || null]);
     }
 
     // Update total amount
@@ -143,7 +144,7 @@ router.post('/', async (req: AuthRequest, res) => {
 });
 
 // Delete order (admin only)
-router.delete('/:id', authorize(UserRole.ADMIN), async (req, res) => {
+router.delete('/:id', authorize(Permission.ORDERS), async (req, res) => {
   try {
     const orderId = parseInt(req.params.id);
     const result = await pool.query('DELETE FROM orders WHERE id = $1 RETURNING id', [orderId]);

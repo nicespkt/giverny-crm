@@ -65,7 +65,6 @@ export const Dashboard = () => {
   const inProgressOrders = queue.filter(q => q.status === 'IN_PROGRESS');
   const completedToday = todayOrders.filter(o => o.status === 'COMPLETED');
 
-  const todayRevenue = completedToday.reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
 
   const getTimeDuration = (order: Order) => {
     const start = new Date(order.created_at);
@@ -133,14 +132,7 @@ export const Dashboard = () => {
           </div>
         </div>
 
-        <div className="card" style={{ textAlign: 'center' }}>
-          <div style={{ fontSize: '2.5rem', fontWeight: '700', color: 'var(--success)' }}>
-            ฿{todayRevenue.toFixed(2)}
-          </div>
-          <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginTop: '0.5rem' }}>
-            Today's Revenue
-          </div>
-        </div>
+
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem' }}>

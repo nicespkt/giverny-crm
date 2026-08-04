@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import pool from '../db';
-import { CreateMenuRequest, UpdateMenuRequest, UserRole } from '../types';
-import { authenticate, authorize, AuthRequest } from '../middleware/auth';
+import { CreateMenuRequest, UpdateMenuRequest, Permission } from '../types';
+import { authenticate, authorize } from '../middleware/auth';
 
 const router = Router();
 
@@ -84,7 +84,7 @@ router.get('/:id', authenticate, async (req, res) => {
 });
 
 // Create menu with ingredients and recipe instructions (admin only)
-router.post('/', authenticate, authorize(UserRole.ADMIN), async (req, res) => {
+router.post('/', authenticate, authorize(Permission.MENU_MANAGEMENT), async (req, res) => {
   const client = await pool.connect();
   try {
     const {
@@ -151,7 +151,7 @@ router.post('/', authenticate, authorize(UserRole.ADMIN), async (req, res) => {
 });
 
 // Update menu
-router.put('/:id', authenticate, authorize(UserRole.ADMIN), async (req, res) => {
+router.put('/:id', authenticate, authorize(Permission.MENU_MANAGEMENT), async (req, res) => {
   const client = await pool.connect();
   try {
     const id = parseInt(req.params.id);
@@ -233,7 +233,7 @@ router.put('/:id', authenticate, authorize(UserRole.ADMIN), async (req, res) => 
 });
 
 // Delete menu
-router.delete('/:id', authenticate, authorize(UserRole.ADMIN), async (req, res) => {
+router.delete('/:id', authenticate, authorize(Permission.MENU_MANAGEMENT), async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     const result = await pool.query('DELETE FROM menus WHERE id = $1 RETURNING id', [id]);

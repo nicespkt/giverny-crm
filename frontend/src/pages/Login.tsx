@@ -39,7 +39,7 @@ export const Login = () => {
               alt="Giverny Logo"
               style={{ maxHeight: '52px', width: 'auto', marginBottom: '1.25rem', objectFit: 'contain' }}
             />
-            <h1 className="page-title" style={{ marginBottom: '0.5rem' }}>Welcome Back</h1>
+            <h1 className="page-title" style={{ marginBottom: '0.5rem' }}>Welcome</h1>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
               Sign in to your account
             </p>
@@ -87,13 +87,7 @@ export const Login = () => {
             </button>
           </form>
 
-          <div className="card" style={{ marginTop: '1.5rem', padding: '1rem', backgroundColor: 'var(--bg-tertiary)' }}>
-            <div style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
-              <div style={{ fontWeight: '600', marginBottom: '0.5rem' }}>Default Admin Account:</div>
-              <div>Username: <code style={{ color: 'var(--primary)' }}>admin</code></div>
-              <div>Password: <code style={{ color: 'var(--primary)' }}>admin123</code></div>
-            </div>
-          </div>
+
         </div>
       </div>
     </div>

@@ -1,12 +1,12 @@
 import { Router } from 'express';
 import pool from '../db';
-import { CreateIngredientRequest, UpdateIngredientRequest, UserRole } from '../types';
+import { CreateIngredientRequest, UpdateIngredientRequest, Permission } from '../types';
 import { authenticate, authorize } from '../middleware/auth';
 
 const router = Router();
 
-// All ingredient management routes require admin role
-router.use(authenticate, authorize(UserRole.ADMIN));
+// All ingredient management routes require MENU_MANAGEMENT permission
+router.use(authenticate, authorize(Permission.MENU_MANAGEMENT));
 
 // Get all ingredients
 router.get('/', async (req, res) => {

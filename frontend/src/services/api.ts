@@ -2,7 +2,7 @@ import axios from 'axios';
 import type {
   LoginResponse,
   User,
-  UserRole,
+  Permission,
   Ingredient,
   CreateIngredientDTO,
   UpdateIngredientDTO,
@@ -38,16 +38,19 @@ export const authAPI = {
 
   getMe: () =>
     api.get<User>('/auth/me'),
+
+  changePassword: (data: { currentPassword: string; newPassword: string }) =>
+    api.post('/auth/change-password', data),
 };
 
 export const usersAPI = {
   getAll: () =>
     api.get<User[]>('/users'),
 
-  create: (data: { username: string; email: string; password: string; role: UserRole }) =>
+  create: (data: { username: string; email: string; password: string; permissions: Permission[] }) =>
     api.post<User>('/users', data),
 
-  update: (id: number, data: { role?: UserRole; password?: string }) =>
+  update: (id: number, data: { permissions?: Permission[]; password?: string }) =>
     api.patch<User>(`/users/${id}`, data),
 
   delete: (id: number) =>

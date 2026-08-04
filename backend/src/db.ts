@@ -7,13 +7,39 @@ const pool = new Pool({
 export const initDatabase = async () => {
   const client = await pool.connect();
   try {
+    // Migration: Check if 'role' column exists in 'users' table
+    const checkRoleCol = await client.query(`
+      SELECT column_name 
+      FROM information_schema.columns 
+      WHERE table_name='users' AND column_name='role'
+    `);
+    
+    if (checkRoleCol.rows.length > 0) {
+      console.log('Migrating role to permissions...');
+      await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS permissions JSONB DEFAULT '[]'`);
+      
+      // Update permissions based on role
+      await client.query(`
+        UPDATE users 
+        SET permissions = 
+          CASE 
+            WHEN role = 'ADMIN' THEN '["DASHBOARD", "ORDERS", "PRODUCTION", "MENU_MANAGEMENT", "USER_MANAGEMENT"]'::jsonb
+            WHEN role = 'LINE_PRODUCTION' THEN '["DASHBOARD", "PRODUCTION"]'::jsonb
+            ELSE '["DASHBOARD", "ORDERS"]'::jsonb
+          END
+      `);
+      
+      await client.query(`ALTER TABLE users DROP COLUMN role`);
+      console.log('Migration complete');
+    }
+
     await client.query(`
       CREATE TABLE IF NOT EXISTS users (
         id SERIAL PRIMARY KEY,
         username VARCHAR(255) UNIQUE NOT NULL,
         email VARCHAR(255) UNIQUE NOT NULL,
         password VARCHAR(255) NOT NULL,
-        role VARCHAR(50) NOT NULL DEFAULT 'USER',
+        permissions JSONB NOT NULL DEFAULT '[]',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
@@ -69,6 +95,7 @@ export const initDatabase = async () => {
         quantity INTEGER NOT NULL DEFAULT 1,
         unit_price NUMERIC(10, 2) NOT NULL,
         subtotal NUMERIC(10, 2) NOT NULL,
+        notes TEXT,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
 
@@ -85,20 +112,36 @@ export const initDatabase = async () => {
       );
     `);
 
-    // Create default admin user if not exists
+    // Sync admin password with environment variable on startup
+    const adminUsername = process.env.ADMIN_USERNAME;
+    if (!adminUsername) {
+      throw new Error('ADMIN_USERNAME must be defined in the .env file');
+    }
+
     const adminExists = await client.query(
       'SELECT id FROM users WHERE username = $1',
-      ['admin']
+      [adminUsername]
     );
 
+    const bcrypt = require('bcryptjs');
+    const adminPassword = process.env.ADMIN_PASSWORD;
+    if (!adminPassword) {
+      throw new Error('ADMIN_PASSWORD must be defined in the .env file');
+    }
+    const hashedPassword = await bcrypt.hash(adminPassword, 10);
+
     if (adminExists.rows.length === 0) {
-      const bcrypt = require('bcryptjs');
-      const hashedPassword = await bcrypt.hash('admin123', 10);
       await client.query(
-        'INSERT INTO users (username, email, password, role) VALUES ($1, $2, $3, $4)',
-        ['admin', 'admin@example.com', hashedPassword, 'ADMIN']
+        'INSERT INTO users (username, email, password, permissions) VALUES ($1, $2, $3, $4)',
+        [adminUsername, `${adminUsername}@example.com`, hashedPassword, JSON.stringify(['DASHBOARD', 'ORDERS', 'PRODUCTION', 'MENU_MANAGEMENT', 'USER_MANAGEMENT'])]
       );
-      console.log('Default admin user created: username=admin, password=admin123');
+      console.log(`Default admin user created with password from .env`);
+    } else {
+      await client.query(
+        'UPDATE users SET password = $1 WHERE username = $2',
+        [hashedPassword, adminUsername]
+      );
+      console.log(`Admin password synced with .env ADMIN_PASSWORD`);
     }
 
     // Seed default ingredients if table is empty

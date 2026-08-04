@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
-import { JWTPayload, UserRole } from '../types';
+import { JWTPayload, Permission } from '../types';
 
 export interface AuthRequest extends Request {
   user?: JWTPayload;
@@ -22,13 +22,22 @@ export const authenticate = (req: AuthRequest, res: Response, next: NextFunction
   }
 };
 
-export const authorize = (...roles: UserRole[]) => {
+export const authorize = (...requiredPermissions: Permission[]) => {
   return (req: AuthRequest, res: Response, next: NextFunction) => {
     if (!req.user) {
       return res.status(401).json({ error: 'Not authenticated' });
     }
 
-    if (!roles.includes(req.user.role)) {
+    if (!req.user.permissions) {
+      // Old token without permissions, force re-login
+      return res.status(401).json({ error: 'Token expired or invalid, please login again' });
+    }
+
+    const hasPermission = requiredPermissions.some(permission => 
+      req.user!.permissions.includes(permission)
+    );
+
+    if (!hasPermission && requiredPermissions.length > 0) {
       return res.status(403).json({ error: 'Insufficient permissions' });
     }
 

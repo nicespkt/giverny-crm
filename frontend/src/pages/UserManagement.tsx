@@ -1,7 +1,6 @@
 import { useState, useEffect, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
 import type { User } from '../types';
-import { UserRole } from '../types';
+import { Permission } from '../types';
 import { usersAPI } from '../services/api';
 import { Layout } from '../components/Layout';
 
@@ -10,13 +9,14 @@ export const UserManagement = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
   const [showCreateForm, setShowCreateForm] = useState(false);
-  const navigate = useNavigate();
+  const [editingUserId, setEditingUserId] = useState<number | null>(null);
+  const [editPermissions, setEditPermissions] = useState<Permission[]>([]);
 
   const [formData, setFormData] = useState({
     username: '',
     email: '',
     password: '',
-    role: UserRole.USER,
+    permissions: [] as Permission[],
   });
 
   useEffect(() => {
@@ -38,7 +38,7 @@ export const UserManagement = () => {
     e.preventDefault();
     try {
       await usersAPI.create(formData);
-      setFormData({ username: '', email: '', password: '', role: UserRole.USER });
+      setFormData({ username: '', email: '', password: '', permissions: [] });
       setShowCreateForm(false);
       await loadUsers();
     } catch (err: any) {
@@ -47,34 +47,50 @@ export const UserManagement = () => {
   };
 
   const handleResetPassword = async (userId: number) => {
-    const newPassword = prompt('Enter new password:');
-    if (!newPassword) return;
+    if (!confirm("Are you sure you want to reset this user's password to the default?")) return;
 
     try {
-      await usersAPI.update(userId, { password: newPassword });
-      alert('Password reset successfully');
+      await usersAPI.update(userId, { reset_to_default: true } as any);
+      alert('Password reset to default successfully');
     } catch (err: any) {
       alert(err.response?.data?.error || 'Failed to reset password');
     }
   };
 
-  const handleChangeRole = async (userId: number, currentRole: UserRole) => {
-    const newRole = prompt(`Current role: ${currentRole}\nEnter new role (ADMIN, LINE_PRODUCTION, USER):`);
-    if (!newRole) return;
+  const openEditPermissions = (user: User) => {
+    setEditingUserId(user.id);
+    setEditPermissions(user.permissions || []);
+  };
 
-    const role = newRole.toUpperCase() as UserRole;
-    if (!Object.values(UserRole).includes(role)) {
-      alert('Invalid role');
-      return;
-    }
-
+  const handleSavePermissions = async () => {
+    if (!editingUserId) return;
     try {
-      await usersAPI.update(userId, { role });
+      await usersAPI.update(editingUserId, { permissions: editPermissions });
       await loadUsers();
-      alert('Role updated successfully');
+      setEditingUserId(null);
+      alert('Permissions updated successfully');
     } catch (err: any) {
-      alert(err.response?.data?.error || 'Failed to change role');
+      alert(err.response?.data?.error || 'Failed to change permissions');
     }
+  };
+
+  const handleTogglePermission = (perm: Permission, isEditing: boolean) => {
+    if (isEditing) {
+      setEditPermissions(prev => 
+        prev.includes(perm) ? prev.filter(p => p !== perm) : [...prev, perm]
+      );
+    } else {
+      setFormData(prev => ({
+        ...prev,
+        permissions: prev.permissions.includes(perm) 
+          ? prev.permissions.filter(p => p !== perm) 
+          : [...prev.permissions, perm]
+      }));
+    }
+  };
+
+  const formatPermission = (perm: string) => {
+    return perm.replace('_', ' ').toLowerCase().replace(/\b\w/g, l => l.toUpperCase());
   };
 
   const handleDeleteUser = async (userId: number, username: string) => {
@@ -156,17 +172,20 @@ export const UserManagement = () => {
                 />
               </div>
 
-              <div className="form-group">
-                <label className="form-label">Role</label>
-                <select
-                  className="form-select"
-                  value={formData.role}
-                  onChange={(e) => setFormData({ ...formData, role: e.target.value as UserRole })}
-                >
-                  <option value={UserRole.USER}>User</option>
-                  <option value={UserRole.LINE_PRODUCTION}>Line Production</option>
-                  <option value={UserRole.ADMIN}>Admin</option>
-                </select>
+              <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                <label className="form-label">Permissions</label>
+                <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+                  {Object.values(Permission).map(perm => (
+                    <label key={perm} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
+                      <input 
+                        type="checkbox"
+                        checked={formData.permissions.includes(perm)}
+                        onChange={() => handleTogglePermission(perm, false)}
+                      />
+                      {formatPermission(perm)}
+                    </label>
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -186,7 +205,7 @@ export const UserManagement = () => {
               <th>ID</th>
               <th>Username</th>
               <th>Email</th>
-              <th>Role</th>
+              <th>Permissions</th>
               <th>Actions</th>
             </tr>
           </thead>
@@ -197,31 +216,37 @@ export const UserManagement = () => {
                 <td style={{ fontWeight: '500' }}>{user.username}</td>
                 <td style={{ color: 'var(--text-secondary)' }}>{user.email}</td>
                 <td>
-                  <span className={`badge ${
-                    user.role === 'ADMIN' ? 'badge-danger' :
-                    user.role === 'LINE_PRODUCTION' ? 'badge-primary' :
-                    'badge-success'
-                  }`}>
-                    {user.role}
-                  </span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                    {user.permissions?.map(p => (
+                      <span key={p} className="badge badge-success" style={{ fontSize: '0.7rem' }}>
+                        {formatPermission(p)}
+                      </span>
+                    ))}
+                  </div>
                 </td>
                 <td>
                   <div style={{ display: 'flex', gap: '0.5rem' }}>
                     <button
                       onClick={() => handleResetPassword(user.id)}
                       className="btn btn-secondary btn-sm"
+                      disabled={user.username === import.meta.env.ADMIN_USERNAME}
+                      title={user.username === import.meta.env.ADMIN_USERNAME ? "Cannot reset the admin password" : ""}
                     >
                       Reset Password
                     </button>
                     <button
-                      onClick={() => handleChangeRole(user.id, user.role)}
+                      onClick={() => openEditPermissions(user)}
                       className="btn btn-secondary btn-sm"
+                      disabled={user.username === import.meta.env.ADMIN_USERNAME}
+                      title={user.username === import.meta.env.ADMIN_USERNAME ? "Cannot edit the admin permissions" : ""}
                     >
-                      Change Role
+                      Edit Permissions
                     </button>
                     <button
                       onClick={() => handleDeleteUser(user.id, user.username)}
                       className="btn btn-danger btn-sm"
+                      disabled={user.username === import.meta.env.ADMIN_USERNAME}
+                      title={user.username === import.meta.env.ADMIN_USERNAME ? "Cannot delete the admin account" : undefined}
                     >
                       Delete
                     </button>
@@ -232,6 +257,33 @@ export const UserManagement = () => {
           </tbody>
         </table>
       </div>
+
+      {/* Edit Permissions Modal */}
+      {editingUserId && (
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
+          <div className="card" style={{ width: '400px' }}>
+            <h2 className="card-header">Edit Permissions</h2>
+            <div style={{ padding: '1.5rem' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                {Object.values(Permission).map(perm => (
+                  <label key={perm} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
+                    <input 
+                      type="checkbox"
+                      checked={editPermissions.includes(perm)}
+                      onChange={() => handleTogglePermission(perm, true)}
+                    />
+                    {formatPermission(perm)}
+                  </label>
+                ))}
+              </div>
+              <div style={{ display: 'flex', gap: '0.5rem', marginTop: '1.5rem', justifyContent: 'flex-end' }}>
+                <button className="btn btn-secondary" onClick={() => setEditingUserId(null)}>Cancel</button>
+                <button className="btn btn-primary" onClick={handleSavePermissions}>Save</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {users.length === 0 && (
         <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-secondary)' }}>

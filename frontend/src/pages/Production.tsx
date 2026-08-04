@@ -6,7 +6,7 @@ import { Layout } from '../components/Layout';
 export const Production = () => {
   const [queue, setQueue] = useState<ProductionQueueItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [expandedItem, setExpandedItem] = useState<number | null>(null);
+  const [detailsModal, setDetailsModal] = useState<{ isOpen: boolean; item: any | null }>({ isOpen: false, item: null });
 
   useEffect(() => {
     loadQueue();
@@ -94,9 +94,6 @@ export const Production = () => {
                   }`}>
                     {item.status}
                   </span>
-                  <div style={{ marginTop: '0.5rem', fontWeight: '600' }}>
-                    ฿{Number(item.total_amount || 0).toFixed(2)}
-                  </div>
                 </div>
               </div>
 
@@ -113,88 +110,29 @@ export const Production = () => {
                         marginBottom: '0.75rem'
                       }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem' }}>
                         <div>
-                          <span style={{ fontWeight: '600', fontSize: '1.0625rem' }}>
-                            {orderItem.menu_name}
-                          </span>
-                          <span style={{ marginLeft: '0.5rem', color: 'var(--text-secondary)' }}>
-                            x{orderItem.quantity}
-                          </span>
+                          <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem' }}>
+                            <span style={{ fontWeight: '600', fontSize: '1.0625rem' }}>
+                              {orderItem.menu_name}
+                            </span>
+                            <span style={{ color: 'var(--text-secondary)' }}>
+                              x{orderItem.quantity}
+                            </span>
+                          </div>
+                          {orderItem.notes && (
+                            <div style={{ fontSize: '0.875rem', color: 'var(--danger)', marginTop: '0.25rem', fontWeight: '500' }}>
+                              *หมายเหตุ: {orderItem.notes}
+                            </div>
+                          )}
                         </div>
                         <button
                           className="btn btn-secondary btn-sm"
-                          onClick={() => setExpandedItem(expandedItem === idx ? null : idx)}
+                          onClick={() => setDetailsModal({ isOpen: true, item: orderItem })}
                         >
-                          {expandedItem === idx ? 'Hide Details' : 'Show Details'}
+                          Show Details
                         </button>
                       </div>
-
-                      {expandedItem === idx && (
-                        <div style={{ marginTop: '1rem', paddingTop: '1rem', borderTop: '1px solid var(--border-color)' }}>
-                          {orderItem.category && (
-                            <div style={{ marginBottom: '0.5rem', fontSize: '0.875rem' }}>
-                              <span style={{ color: 'var(--text-secondary)' }}>Category: </span>
-                              <span className="badge badge-secondary">{orderItem.category}</span>
-                            </div>
-                          )}
-
-                          {orderItem.description && (
-                            <div style={{ marginBottom: '1rem', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-                              {orderItem.description}
-                            </div>
-                          )}
-
-                          {orderItem.ingredients && orderItem.ingredients.length > 0 && (
-                            <div style={{ marginBottom: '1rem' }}>
-                              <div style={{ fontWeight: '600', fontSize: '0.875rem', marginBottom: '0.5rem' }}>
-                                Ingredients:
-                              </div>
-                              <div style={{ display: 'grid', gap: '0.5rem' }}>
-                                {orderItem.ingredients.map((ing, ingIdx) => (
-                                  <div
-                                    key={ingIdx}
-                                    style={{
-                                      display: 'flex',
-                                      justifyContent: 'space-between',
-                                      padding: '0.5rem',
-                                      backgroundColor: 'var(--bg-primary)',
-                                      borderRadius: '0.375rem',
-                                      fontSize: '0.8125rem'
-                                    }}
-                                  >
-                                    <span>{ing.ingredient_name}</span>
-                                    <span style={{ color: 'var(--text-secondary)' }}>
-                                      {(ing.quantity * orderItem.quantity).toFixed(1)} {ing.unit}
-                                      {ing.notes && ` (${ing.notes})`}
-                                    </span>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-
-                          {orderItem.recipe_instructions && (
-                            <div>
-                              <div style={{ fontWeight: '600', fontSize: '0.875rem', marginBottom: '0.5rem' }}>
-                                Recipe:
-                              </div>
-                              <div
-                                style={{
-                                  padding: '0.75rem',
-                                  backgroundColor: 'var(--bg-primary)',
-                                  borderRadius: '0.375rem',
-                                  fontSize: '0.8125rem',
-                                  whiteSpace: 'pre-line',
-                                  color: 'var(--text-secondary)'
-                                }}
-                              >
-                                {orderItem.recipe_instructions}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      )}
                     </div>
                   ))}
                 </div>
@@ -237,6 +175,92 @@ export const Production = () => {
           ))}
         </div>
       )}
+
+      {/* Details Modal */}
+      {detailsModal.isOpen && detailsModal.item && (
+        <div className="modal-backdrop" onClick={() => setDetailsModal({ isOpen: false, item: null })} style={{ zIndex: 1100 }}>
+          <div className="modal" style={{ maxWidth: '800px', width: '95%', margin: 'auto', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }} onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2 className="modal-title" style={{ fontSize: '1.5rem' }}>{detailsModal.item.menu_name}</h2>
+              <button onClick={() => setDetailsModal({ isOpen: false, item: null })} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)' }}>
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+              </button>
+            </div>
+            <div className="modal-body" style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1.25rem', padding: '1.5rem' }}>
+              
+              {detailsModal.item.notes && (
+                <div style={{ fontSize: '1.125rem', color: 'var(--danger)', fontWeight: '600', padding: '1rem', backgroundColor: 'rgba(239, 68, 68, 0.1)', borderRadius: '0.5rem', border: '1px solid var(--danger)' }}>
+                  หมายเหตุ: {detailsModal.item.notes}
+                </div>
+              )}
+              
+              {detailsModal.item.category && (
+                <div style={{ fontSize: '1rem' }}>
+                  <span style={{ color: 'var(--text-secondary)' }}>Category: </span>
+                  <span className="badge badge-secondary" style={{ fontSize: '0.875rem' }}>{detailsModal.item.category}</span>
+                </div>
+              )}
+
+              {detailsModal.item.description && (
+                <div style={{ fontSize: '1rem', color: 'var(--text-secondary)' }}>
+                  {detailsModal.item.description}
+                </div>
+              )}
+
+              {detailsModal.item.ingredients && detailsModal.item.ingredients.length > 0 && (
+                <div>
+                  <div style={{ fontWeight: '600', fontSize: '1.125rem', marginBottom: '0.75rem' }}>
+                    Ingredients:
+                  </div>
+                  <div style={{ display: 'grid', gap: '0.5rem' }}>
+                    {detailsModal.item.ingredients.map((ing: any, ingIdx: number) => (
+                      <div
+                        key={ingIdx}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          padding: '1rem',
+                          backgroundColor: 'var(--bg-tertiary)',
+                          borderRadius: '0.375rem',
+                          fontSize: '1rem'
+                        }}
+                      >
+                        <span>{ing.ingredient_name}</span>
+                        <span style={{ color: 'var(--text-secondary)' }}>
+                          {(ing.quantity * detailsModal.item.quantity).toFixed(1)} {ing.unit}
+                          {ing.notes && ` (${ing.notes})`}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {detailsModal.item.recipe_instructions && (
+                <div>
+                  <div style={{ fontWeight: '600', fontSize: '1.125rem', marginBottom: '0.75rem' }}>
+                    Recipe / Instructions:
+                  </div>
+                  <div
+                    style={{
+                      padding: '1.25rem',
+                      backgroundColor: 'var(--bg-tertiary)',
+                      borderRadius: '0.375rem',
+                      fontSize: '1rem',
+                      whiteSpace: 'pre-line',
+                      lineHeight: '1.6'
+                    }}
+                  >
+                    {detailsModal.item.recipe_instructions}
+                  </div>
+                </div>
+              )}
+
+            </div>
+          </div>
+        </div>
+      )}
+
     </Layout>
   );
 };

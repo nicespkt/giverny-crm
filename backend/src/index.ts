@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import path from 'path';
 import { initDatabase } from './db';
 import authRoutes from './routes/auth';
 import usersRoutes from './routes/users';
@@ -9,6 +10,7 @@ import menusRoutes from './routes/menus';
 import ordersRoutes from './routes/orders';
 import productionRoutes from './routes/production';
 
+// Load environment variables
 dotenv.config();
 
 const app = express();

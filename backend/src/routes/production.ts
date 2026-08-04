@@ -1,14 +1,14 @@
 import { Router } from 'express';
 import pool from '../db';
-import { UserRole } from '../types';
+import { Permission } from '../types';
 import { authenticate, authorize, AuthRequest } from '../middleware/auth';
 
 const router = Router();
 
-router.use(authenticate, authorize(UserRole.ADMIN, UserRole.LINE_PRODUCTION));
+router.use(authenticate);
 
-// Get production queue
-router.get('/queue', async (req, res) => {
+// Get production queue (Accessible by PRODUCTION and DASHBOARD)
+router.get('/queue', authorize(Permission.PRODUCTION, Permission.DASHBOARD), async (req, res) => {
   try {
     const result = await pool.query(`
       SELECT
@@ -71,8 +71,8 @@ router.get('/queue', async (req, res) => {
   }
 });
 
-// Accept production item
-router.post('/:id/accept', async (req: AuthRequest, res) => {
+// Accept production item (Requires PRODUCTION permission)
+router.post('/:id/accept', authorize(Permission.PRODUCTION), async (req: AuthRequest, res) => {
   try {
     const queueId = parseInt(req.params.id);
 
@@ -105,8 +105,8 @@ router.post('/:id/accept', async (req: AuthRequest, res) => {
   }
 });
 
-// Complete production item
-router.post('/:id/complete', async (req: AuthRequest, res) => {
+// Complete production item (Requires PRODUCTION permission)
+router.post('/:id/complete', authorize(Permission.PRODUCTION), async (req: AuthRequest, res) => {
   try {
     const queueId = parseInt(req.params.id);
     const { notes } = req.body;

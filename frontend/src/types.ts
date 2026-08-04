@@ -1,14 +1,18 @@
-export enum UserRole {
-  ADMIN = 'ADMIN',
-  LINE_PRODUCTION = 'LINE_PRODUCTION',
-  USER = 'USER'
-}
+export const Permission = {
+  DASHBOARD: 'DASHBOARD',
+  ORDERS: 'ORDERS',
+  PRODUCTION: 'PRODUCTION',
+  MENU_MANAGEMENT: 'MENU_MANAGEMENT',
+  USER_MANAGEMENT: 'USER_MANAGEMENT'
+} as const;
+
+export type Permission = typeof Permission[keyof typeof Permission];
 
 export interface User {
   id: number;
   username: string;
   email: string;
-  role: UserRole;
+  permissions: Permission[];
   created_at: string;
   updated_at: string;
 }
@@ -112,6 +116,7 @@ export interface OrderItem {
   quantity: number;
   unit_price: number;
   subtotal: number;
+  notes?: string;
 }
 
 export interface Order {
@@ -134,6 +139,7 @@ export interface CreateOrderDTO {
   items: {
     menu_id: number;
     quantity: number;
+    notes?: string;
   }[];
 }
 

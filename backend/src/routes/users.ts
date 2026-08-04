@@ -1,19 +1,19 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import pool from '../db';
-import { CreateUserRequest, UpdateUserRequest, UserRole } from '../types';
+import { CreateUserRequest, UpdateUserRequest, Permission } from '../types';
 import { authenticate, authorize, AuthRequest } from '../middleware/auth';
 
 const router = Router();
 
-// All user management routes require admin role
-router.use(authenticate, authorize(UserRole.ADMIN));
+// All user management routes require USER_MANAGEMENT permission
+router.use(authenticate, authorize(Permission.USER_MANAGEMENT));
 
 // Get all users
 router.get('/', async (req, res) => {
   try {
     const result = await pool.query(
-      'SELECT id, username, email, role, created_at, updated_at FROM users ORDER BY created_at DESC'
+      'SELECT id, username, email, permissions, created_at, updated_at FROM users ORDER BY created_at DESC'
     );
     res.json(result.rows);
   } catch (error) {
@@ -25,21 +25,21 @@ router.get('/', async (req, res) => {
 // Create new user
 router.post('/', async (req, res) => {
   try {
-    const { username, email, password, role }: CreateUserRequest = req.body;
+    const { username, email, password, permissions }: CreateUserRequest = req.body;
 
-    if (!username || !email || !password || !role) {
+    if (!username || !email || !password || !permissions) {
       return res.status(400).json({ error: 'All fields required' });
     }
 
-    if (!Object.values(UserRole).includes(role)) {
-      return res.status(400).json({ error: 'Invalid role' });
+    if (!Array.isArray(permissions)) {
+      return res.status(400).json({ error: 'Invalid permissions' });
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
 
     const result = await pool.query(
-      'INSERT INTO users (username, email, password, role) VALUES ($1, $2, $3, $4) RETURNING id, username, email, role, created_at, updated_at',
-      [username, email, hashedPassword, role]
+      'INSERT INTO users (username, email, password, permissions) VALUES ($1, $2, $3, $4) RETURNING id, username, email, permissions, created_at, updated_at',
+      [username, email, hashedPassword, JSON.stringify(permissions)]
     );
 
     res.status(201).json(result.rows[0]);
@@ -52,30 +52,50 @@ router.post('/', async (req, res) => {
   }
 });
 
-// Update user (change role or reset password)
+// Update user (change permissions or reset password)
 router.patch('/:id', async (req, res) => {
   try {
     const userId = parseInt(req.params.id);
-    const { role, password }: UpdateUserRequest = req.body;
+    const { permissions, password, reset_to_default }: UpdateUserRequest = req.body;
 
-    if (!role && !password) {
-      return res.status(400).json({ error: 'Role or password required' });
+    if (!permissions && !password && !reset_to_default) {
+      return res.status(400).json({ error: 'Permissions, password, or reset_to_default required' });
+    }
+
+    // Prevent modifying the default admin
+    const adminUsername = process.env.ADMIN_USERNAME;
+    if (!adminUsername) {
+      return res.status(500).json({ error: 'ADMIN_USERNAME is not configured in .env' });
+    }
+
+    const userResult = await pool.query('SELECT username FROM users WHERE id = $1', [userId]);
+    if (userResult.rows.length > 0 && userResult.rows[0].username === adminUsername) {
+      return res.status(403).json({ error: 'Cannot modify the admin account' });
     }
 
     const updates: string[] = [];
     const values: any[] = [];
     let paramCount = 1;
 
-    if (role) {
-      if (!Object.values(UserRole).includes(role)) {
-        return res.status(400).json({ error: 'Invalid role' });
+    if (permissions) {
+      if (!Array.isArray(permissions)) {
+        return res.status(400).json({ error: 'Invalid permissions' });
       }
-      updates.push(`role = $${paramCount}`);
-      values.push(role);
+      updates.push(`permissions = $${paramCount}`);
+      values.push(JSON.stringify(permissions));
       paramCount++;
     }
 
-    if (password) {
+    if (reset_to_default) {
+      const defaultPassword = process.env.DEFAULT_PASSWORD;
+      if (!defaultPassword) {
+        return res.status(500).json({ error: 'DEFAULT_PASSWORD is not configured in .env' });
+      }
+      const hashedPassword = await bcrypt.hash(defaultPassword, 10);
+      updates.push(`password = $${paramCount}`);
+      values.push(hashedPassword);
+      paramCount++;
+    } else if (password) {
       const hashedPassword = await bcrypt.hash(password, 10);
       updates.push(`password = $${paramCount}`);
       values.push(hashedPassword);
@@ -89,7 +109,7 @@ router.patch('/:id', async (req, res) => {
       UPDATE users
       SET ${updates.join(', ')}
       WHERE id = $${paramCount}
-      RETURNING id, username, email, role, created_at, updated_at
+      RETURNING id, username, email, permissions, created_at, updated_at
     `;
 
     const result = await pool.query(query, values);
@@ -113,6 +133,17 @@ router.delete('/:id', async (req, res) => {
     // Prevent deleting yourself
     if (userId === (req as AuthRequest).user!.userId) {
       return res.status(400).json({ error: 'Cannot delete your own account' });
+    }
+
+    // Prevent deleting the default admin
+    const adminUsername = process.env.ADMIN_USERNAME;
+    if (!adminUsername) {
+      return res.status(500).json({ error: 'ADMIN_USERNAME is not configured in .env' });
+    }
+
+    const userResult = await pool.query('SELECT username FROM users WHERE id = $1', [userId]);
+    if (userResult.rows.length > 0 && userResult.rows[0].username === adminUsername) {
+      return res.status(403).json({ error: 'Cannot delete the admin account' });
     }
 
     const result = await pool.query('DELETE FROM users WHERE id = $1 RETURNING id', [userId]);

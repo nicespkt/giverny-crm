@@ -9,7 +9,7 @@ import { MenuManagement } from './pages/MenuManagement';
 import { Orders } from './pages/Orders';
 import { Production } from './pages/Production';
 import { Unauthorized } from './pages/Unauthorized';
-import { UserRole } from './types';
+import { Permission } from './types';
 import './styles/theme.css';
 import './styles/components.css';
 
@@ -32,7 +32,7 @@ function App() {
             <Route
               path="/orders"
               element={
-                <ProtectedRoute allowedRoles={[UserRole.ADMIN, UserRole.USER]}>
+                <ProtectedRoute allowedPermissions={[Permission.ORDERS]}>
                   <Orders />
                 </ProtectedRoute>
               }
@@ -40,7 +40,7 @@ function App() {
             <Route
               path="/production"
               element={
-                <ProtectedRoute allowedRoles={[UserRole.ADMIN, UserRole.LINE_PRODUCTION]}>
+                <ProtectedRoute allowedPermissions={[Permission.PRODUCTION]}>
                   <Production />
                 </ProtectedRoute>
               }
@@ -48,7 +48,7 @@ function App() {
             <Route
               path="/admin/menu"
               element={
-                <ProtectedRoute allowedRoles={[UserRole.ADMIN]}>
+                <ProtectedRoute allowedPermissions={[Permission.MENU_MANAGEMENT]}>
                   <MenuManagement />
                 </ProtectedRoute>
               }
@@ -56,7 +56,7 @@ function App() {
             <Route
               path="/admin/users"
               element={
-                <ProtectedRoute allowedRoles={[UserRole.ADMIN]}>
+                <ProtectedRoute allowedPermissions={[Permission.USER_MANAGEMENT]}>
                   <UserManagement />
                 </ProtectedRoute>
               }

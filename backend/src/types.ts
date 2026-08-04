@@ -1,7 +1,9 @@
-export enum UserRole {
-  ADMIN = 'ADMIN',
-  LINE_PRODUCTION = 'LINE_PRODUCTION',
-  USER = 'USER'
+export enum Permission {
+  DASHBOARD = 'DASHBOARD',
+  ORDERS = 'ORDERS',
+  PRODUCTION = 'PRODUCTION',
+  MENU_MANAGEMENT = 'MENU_MANAGEMENT',
+  USER_MANAGEMENT = 'USER_MANAGEMENT'
 }
 
 export interface User {
@@ -9,7 +11,7 @@ export interface User {
   username: string;
   email: string;
   password: string;
-  role: UserRole;
+  permissions: Permission[];
   created_at: Date;
   updated_at: Date;
 }
@@ -18,7 +20,7 @@ export interface UserResponse {
   id: number;
   username: string;
   email: string;
-  role: UserRole;
+  permissions: Permission[];
   created_at: Date;
   updated_at: Date;
 }
@@ -26,7 +28,7 @@ export interface UserResponse {
 export interface JWTPayload {
   userId: number;
   username: string;
-  role: UserRole;
+  permissions: Permission[];
 }
 
 export interface LoginRequest {
@@ -38,12 +40,14 @@ export interface CreateUserRequest {
   username: string;
   email: string;
   password: string;
-  role: UserRole;
+  permissions: Permission[];
 }
 
 export interface UpdateUserRequest {
-  role?: UserRole;
+  permissions?: Permission[];
   password?: string;
+  current_password?: string;
+  reset_to_default?: boolean;
 }
 
 export interface Ingredient {
