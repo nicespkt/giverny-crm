@@ -33,6 +33,19 @@ export const initDatabase = async () => {
       console.log('Migration complete');
     }
 
+    // Migration: Check if 'stock_quantity' column exists in 'ingredients' table
+    const checkStockCol = await client.query(`
+      SELECT column_name 
+      FROM information_schema.columns 
+      WHERE table_name='ingredients' AND column_name='stock_quantity'
+    `);
+    
+    if (checkStockCol.rows.length === 0) {
+      console.log('Migrating stock_quantity to ingredients...');
+      await client.query(`ALTER TABLE ingredients ADD COLUMN stock_quantity NUMERIC(10, 2) DEFAULT 0`);
+      console.log('Migration complete');
+    }
+
     await client.query(`
       CREATE TABLE IF NOT EXISTS users (
         id SERIAL PRIMARY KEY,
@@ -49,6 +62,7 @@ export const initDatabase = async () => {
         name VARCHAR(255) UNIQUE NOT NULL,
         unit VARCHAR(50) NOT NULL,
         cost_per_unit NUMERIC(10, 2) DEFAULT 0,
+        stock_quantity NUMERIC(10, 2) DEFAULT 0,
         description TEXT,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -110,6 +124,24 @@ export const initDatabase = async () => {
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
+
+      CREATE TABLE IF NOT EXISTS material_requests (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        fulfilled_by INTEGER REFERENCES users(id),
+        status VARCHAR(50) DEFAULT 'PENDING',
+        notes TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS material_request_items (
+        id SERIAL PRIMARY KEY,
+        request_id INTEGER NOT NULL REFERENCES material_requests(id) ON DELETE CASCADE,
+        ingredient_id INTEGER NOT NULL REFERENCES ingredients(id) ON DELETE RESTRICT,
+        quantity NUMERIC(10, 2) NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
     `);
 
     // Sync admin password with environment variable on startup
@@ -133,13 +165,16 @@ export const initDatabase = async () => {
     if (adminExists.rows.length === 0) {
       await client.query(
         'INSERT INTO users (username, email, password, permissions) VALUES ($1, $2, $3, $4)',
-        [adminUsername, `${adminUsername}@example.com`, hashedPassword, JSON.stringify(['DASHBOARD', 'ORDERS', 'PRODUCTION', 'MENU_MANAGEMENT', 'USER_MANAGEMENT'])]
+        [adminUsername, `${adminUsername}@example.com`, hashedPassword, JSON.stringify(['DASHBOARD', 'ORDERS', 'PRODUCTION', 'MENU_MANAGEMENT', 'USER_MANAGEMENT', 'INVENTORY', 'INVENTORY_REQUEST', 'INVENTORY_ISSUANCE'])]
       );
       console.log(`Default admin user created with password from .env`);
     } else {
+      // Ensure the admin has INVENTORY permission explicitly if we are re-syncing
       await client.query(
-        'UPDATE users SET password = $1 WHERE username = $2',
-        [hashedPassword, adminUsername]
+        `UPDATE users SET password = $1, permissions = 
+          (SELECT jsonb_agg(DISTINCT elem) FROM jsonb_array_elements(permissions || '["INVENTORY", "INVENTORY_REQUEST", "INVENTORY_ISSUANCE"]'::jsonb) AS elem)
+         WHERE id = $2`,
+        [hashedPassword, adminExists.rows[0].id]
       );
       console.log(`Admin password synced with .env ADMIN_PASSWORD`);
     }

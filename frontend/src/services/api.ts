@@ -11,7 +11,9 @@ import type {
   UpdateMenuDTO,
   Order,
   CreateOrderDTO,
-  ProductionQueueItem
+  ProductionQueueItem,
+  MaterialRequest,
+  CreateMaterialRequestDTO
 } from '../types';
 
 const API_BASE = '/api';
@@ -114,6 +116,23 @@ export const productionAPI = {
 
   complete: (id: number, notes?: string) =>
     api.post(`/production/${id}/complete`, { notes }),
+};
+
+export const inventoryAPI = {
+  getStock: () =>
+    api.get<Ingredient[]>('/inventory/stock'),
+
+  updateStock: (id: number, stock_quantity: number) =>
+    api.put<Ingredient>(`/inventory/stock/${id}`, { stock_quantity }),
+
+  createRequest: (data: CreateMaterialRequestDTO) =>
+    api.post<{ id: number }>('/inventory/request', data),
+
+  getRequests: () =>
+    api.get<MaterialRequest[]>('/inventory/request'),
+
+  fulfillRequest: (id: number) =>
+    api.post<{ success: boolean }>(`/inventory/request/${id}/fulfill`),
 };
 
 export default api;

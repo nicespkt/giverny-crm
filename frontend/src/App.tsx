@@ -5,9 +5,12 @@ import { ProtectedRoute } from './components/ProtectedRoute';
 import { Login } from './pages/Login';
 import { Dashboard } from './pages/Dashboard';
 import { UserManagement } from './pages/UserManagement';
-import { MenuManagement } from './pages/MenuManagement';
+import { Recipe } from './pages/Recipe';
 import { Orders } from './pages/Orders';
 import { Production } from './pages/Production';
+import { Inventory } from './pages/Inventory';
+import { InventoryRequest } from './pages/InventoryRequest';
+import { InventoryIssuance } from './pages/InventoryIssuance';
 import { Unauthorized } from './pages/Unauthorized';
 import { Permission } from './types';
 import './styles/theme.css';
@@ -46,10 +49,34 @@ function App() {
               }
             />
             <Route
-              path="/admin/menu"
+              path="/inventory"
+              element={
+                <ProtectedRoute allowedPermissions={[Permission.INVENTORY]}>
+                  <Inventory />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/inventory/request"
+              element={
+                <ProtectedRoute allowedPermissions={[Permission.INVENTORY_REQUEST]}>
+                  <InventoryRequest />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/inventory/queue"
+              element={
+                <ProtectedRoute allowedPermissions={[Permission.INVENTORY_ISSUANCE]}>
+                  <InventoryIssuance />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/recipe"
               element={
                 <ProtectedRoute allowedPermissions={[Permission.MENU_MANAGEMENT]}>
-                  <MenuManagement />
+                  <Recipe />
                 </ProtectedRoute>
               }
             />

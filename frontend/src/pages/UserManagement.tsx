@@ -3,6 +3,7 @@ import type { User } from '../types';
 import { Permission } from '../types';
 import { usersAPI } from '../services/api';
 import { Layout } from '../components/Layout';
+import { SIDEBAR_ITEMS } from '../components/sidebarConfig';
 
 export const UserManagement = () => {
   const [users, setUsers] = useState<User[]>([]);
@@ -90,6 +91,10 @@ export const UserManagement = () => {
   };
 
   const formatPermission = (perm: string) => {
+    const items = SIDEBAR_ITEMS.filter(item => item.permission === perm);
+    if (items.length > 0) {
+      return items.map(i => i.label).join(', ');
+    }
     return perm.replace('_', ' ').toLowerCase().replace(/\b\w/g, l => l.toUpperCase());
   };
 

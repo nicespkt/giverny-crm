@@ -129,20 +129,7 @@ export const UserProfileMenu = () => {
               <span className="profile-info-label">Email</span>
               <span className="profile-info-value">{user?.email || '-'}</span>
             </div>
-            {user?.id && (
-              <div className="profile-info-row">
-                <span className="profile-info-label">User ID</span>
-                <span className="profile-info-value">#{user.id}</span>
-              </div>
-            )}
-            <div className="profile-info-row">
-              <span className="profile-info-label">Permissions</span>
-              <span className="profile-info-value" style={{ fontWeight: '500', display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-end' }}>
-                {user?.permissions.map(p => (
-                  <span key={p} className="badge badge-success" style={{ fontSize: '0.7rem' }}>{formatPermission(p)}</span>
-                ))}
-              </span>
-            </div>
+
             {user?.username !== import.meta.env.ADMIN_USERNAME && (
               <div style={{ marginTop: '1rem', display: 'flex', justifyContent: 'center' }}>
                 <button 

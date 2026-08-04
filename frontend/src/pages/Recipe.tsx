@@ -3,7 +3,7 @@ import { Layout } from '../components/Layout';
 import { ingredientsAPI, menusAPI } from '../services/api';
 import type { Ingredient, MenuItem, CreateIngredientDTO, CreateMenuDTO } from '../types';
 
-export const MenuManagement = () => {
+export const Recipe = () => {
   const [activeTab, setActiveTab] = useState<'menus' | 'ingredients'>('menus');
 
   // Ingredients state
@@ -330,7 +330,7 @@ export const MenuManagement = () => {
               <line x1="10" y1="1" x2="10" y2="4" />
               <line x1="14" y1="1" x2="14" y2="4" />
             </svg>
-            จัดการเมนู (Menu)
+            Recipe
           </h1>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', marginTop: '0.25rem' }}>
             เพิ่มวัตถุดิบเข้าฐานข้อมูล สร้างเมนูอาหาร ผูกส่วนผสม และใส่สูตรผสม

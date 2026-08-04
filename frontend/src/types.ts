@@ -3,7 +3,10 @@ export const Permission = {
   ORDERS: 'ORDERS',
   PRODUCTION: 'PRODUCTION',
   MENU_MANAGEMENT: 'MENU_MANAGEMENT',
-  USER_MANAGEMENT: 'USER_MANAGEMENT'
+  USER_MANAGEMENT: 'USER_MANAGEMENT',
+  INVENTORY: 'INVENTORY',
+  INVENTORY_REQUEST: 'INVENTORY_REQUEST',
+  INVENTORY_ISSUANCE: 'INVENTORY_ISSUANCE'
 } as const;
 
 export type Permission = typeof Permission[keyof typeof Permission];
@@ -35,9 +38,40 @@ export interface Ingredient {
   name: string;
   unit: string;
   cost_per_unit: number;
+  stock_quantity: number;
   description?: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface MaterialRequestItem {
+  id: number;
+  request_id: number;
+  ingredient_id: number;
+  quantity: number;
+  ingredient_name?: string;
+  unit?: string;
+}
+
+export interface MaterialRequest {
+  id: number;
+  user_id: number;
+  fulfilled_by?: number;
+  requested_by_username?: string;
+  fulfilled_by_username?: string;
+  status: string;
+  notes?: string;
+  items?: MaterialRequestItem[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateMaterialRequestDTO {
+  notes?: string;
+  items: {
+    ingredient_id: number;
+    quantity: number;
+  }[];
 }
 
 export interface CreateIngredientDTO {

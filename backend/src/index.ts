@@ -9,6 +9,7 @@ import ingredientsRoutes from './routes/ingredients';
 import menusRoutes from './routes/menus';
 import ordersRoutes from './routes/orders';
 import productionRoutes from './routes/production';
+import inventoryRoutes from './routes/inventory';
 
 // Load environment variables
 dotenv.config();
@@ -31,6 +32,7 @@ app.use('/api/ingredients', ingredientsRoutes);
 app.use('/api/menus', menusRoutes);
 app.use('/api/orders', ordersRoutes);
 app.use('/api/production', productionRoutes);
+app.use('/api/inventory', inventoryRoutes);
 
 // Initialize database and start server
 const startServer = async () => {
