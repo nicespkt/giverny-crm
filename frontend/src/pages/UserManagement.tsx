@@ -222,7 +222,7 @@ export const UserManagement = () => {
                 <td style={{ color: 'var(--text-secondary)' }}>{user.email}</td>
                 <td>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                    {user.permissions?.map(p => (
+                    {Array.from(new Set(user.permissions || [])).map(p => (
                       <span key={p} className="badge badge-success" style={{ fontSize: '0.7rem' }}>
                         {formatPermission(p)}
                       </span>
