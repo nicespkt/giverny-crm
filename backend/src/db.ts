@@ -113,6 +113,44 @@ export const initDatabase = async () => {
       console.log('Migration complete: packages code added');
     }
 
+    // Migration: Check if 'min_stock' and 'expiry_alert_days' exist in 'ingredients'
+    const checkIngMinStock = await client.query(`
+      SELECT column_name FROM information_schema.columns 
+      WHERE table_name='ingredients' AND column_name='min_stock'
+    `);
+    if (checkIngMinStock.rows.length === 0) {
+      console.log('Migrating min_stock to ingredients...');
+      await client.query(`ALTER TABLE ingredients ADD COLUMN min_stock NUMERIC(10, 2) DEFAULT 5`);
+    }
+
+    const checkIngAlertDays = await client.query(`
+      SELECT column_name FROM information_schema.columns 
+      WHERE table_name='ingredients' AND column_name='expiry_alert_days'
+    `);
+    if (checkIngAlertDays.rows.length === 0) {
+      console.log('Migrating expiry_alert_days to ingredients...');
+      await client.query(`ALTER TABLE ingredients ADD COLUMN expiry_alert_days INTEGER DEFAULT 7`);
+    }
+
+    // Migration: Check if 'min_stock' and 'expiry_alert_days' exist in 'packages'
+    const checkPkgMinStock = await client.query(`
+      SELECT column_name FROM information_schema.columns 
+      WHERE table_name='packages' AND column_name='min_stock'
+    `);
+    if (checkPkgMinStock.rows.length === 0) {
+      console.log('Migrating min_stock to packages...');
+      await client.query(`ALTER TABLE packages ADD COLUMN min_stock NUMERIC(10, 2) DEFAULT 5`);
+    }
+
+    const checkPkgAlertDays = await client.query(`
+      SELECT column_name FROM information_schema.columns 
+      WHERE table_name='packages' AND column_name='expiry_alert_days'
+    `);
+    if (checkPkgAlertDays.rows.length === 0) {
+      console.log('Migrating expiry_alert_days to packages...');
+      await client.query(`ALTER TABLE packages ADD COLUMN expiry_alert_days INTEGER DEFAULT 7`);
+    }
+
     await client.query(`
       CREATE TABLE IF NOT EXISTS users (
         id SERIAL PRIMARY KEY,
@@ -131,6 +169,8 @@ export const initDatabase = async () => {
         unit VARCHAR(50) NOT NULL,
         cost_per_unit NUMERIC(10, 2) DEFAULT 0,
         stock_quantity NUMERIC(10, 2) DEFAULT 0,
+        min_stock NUMERIC(10, 2) DEFAULT 5,
+        expiry_alert_days INTEGER DEFAULT 7,
         type VARCHAR(50) DEFAULT 'RAW_MATERIAL',
         expiry_date DATE,
         description TEXT,
@@ -220,6 +260,8 @@ export const initDatabase = async () => {
         unit VARCHAR(50) NOT NULL,
         cost_per_unit NUMERIC(10, 2) DEFAULT 0,
         stock_quantity NUMERIC(10, 2) DEFAULT 0,
+        min_stock NUMERIC(10, 2) DEFAULT 5,
+        expiry_alert_days INTEGER DEFAULT 7,
         expiry_date DATE,
         description TEXT,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

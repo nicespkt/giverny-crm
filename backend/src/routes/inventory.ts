@@ -12,7 +12,7 @@ router.use(authenticate);
 router.get('/stock', authorize(Permission.INVENTORY, Permission.DASHBOARD), async (req, res) => {
   try {
     const result = await pool.query(
-      'SELECT id, code, name, unit, cost_per_unit, stock_quantity, type, expiry_date, description FROM ingredients ORDER BY name ASC'
+      'SELECT id, code, name, unit, cost_per_unit, stock_quantity, min_stock, expiry_alert_days, type, expiry_date, description FROM ingredients ORDER BY name ASC'
     );
     res.json(result.rows);
   } catch (error) {
@@ -200,7 +200,7 @@ router.post('/restock', authorize(Permission.INVENTORY), async (req, res) => {
 router.get('/packages', authorize(Permission.INVENTORY, Permission.DASHBOARD), async (req, res) => {
   try {
     const result = await pool.query(
-      'SELECT id, code, name, unit, cost_per_unit, stock_quantity, expiry_date, description FROM packages ORDER BY name ASC'
+      'SELECT id, code, name, unit, cost_per_unit, stock_quantity, min_stock, expiry_alert_days, expiry_date, description FROM packages ORDER BY name ASC'
     );
     res.json(result.rows);
   } catch (error) {
@@ -212,7 +212,7 @@ router.get('/packages', authorize(Permission.INVENTORY, Permission.DASHBOARD), a
 // Create new package
 router.post('/packages', authorize(Permission.INVENTORY), async (req, res) => {
   try {
-    const { code, name, unit, cost_per_unit, stock_quantity, expiry_date, description }: CreatePackageRequest = req.body;
+    const { code, name, unit, cost_per_unit, stock_quantity, min_stock, expiry_alert_days, expiry_date, description }: CreatePackageRequest = req.body;
 
     if (!name || !unit) {
       return res.status(400).json({ error: 'ชื่อและหน่วยนับจำเป็นต้องระบุ' });
@@ -220,14 +220,16 @@ router.post('/packages', authorize(Permission.INVENTORY), async (req, res) => {
 
     const cost = cost_per_unit !== undefined ? Number(cost_per_unit) : 0;
     const qty = stock_quantity !== undefined ? Number(stock_quantity) : 0;
+    const minStk = min_stock !== undefined ? Number(min_stock) : 5;
+    const expAlert = expiry_alert_days !== undefined ? Number(expiry_alert_days) : 7;
     const expDate = expiry_date ? expiry_date : null;
     const itemCode = code?.trim() || null;
 
     const result = await pool.query(
-      `INSERT INTO packages (code, name, unit, cost_per_unit, stock_quantity, expiry_date, description)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `INSERT INTO packages (code, name, unit, cost_per_unit, stock_quantity, min_stock, expiry_alert_days, expiry_date, description)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        RETURNING *`,
-      [itemCode, name.trim(), unit.trim(), cost, qty, expDate, description?.trim() || null]
+      [itemCode, name.trim(), unit.trim(), cost, qty, minStk, expAlert, expDate, description?.trim() || null]
     );
 
     const inserted = result.rows[0];
@@ -251,7 +253,7 @@ router.post('/packages', authorize(Permission.INVENTORY), async (req, res) => {
 router.put('/packages/:id', authorize(Permission.INVENTORY), async (req, res) => {
   try {
     const packageId = parseInt(req.params.id);
-    const { code, name, unit, cost_per_unit, stock_quantity, expiry_date, description } = req.body;
+    const { code, name, unit, cost_per_unit, stock_quantity, min_stock, expiry_alert_days, expiry_date, description } = req.body;
 
     const updates: string[] = [];
     const values: any[] = [];
@@ -284,6 +286,18 @@ router.put('/packages/:id', authorize(Permission.INVENTORY), async (req, res) =>
     if (stock_quantity !== undefined) {
       updates.push(`stock_quantity = $${paramCount}`);
       values.push(Number(stock_quantity));
+      paramCount++;
+    }
+
+    if (min_stock !== undefined) {
+      updates.push(`min_stock = $${paramCount}`);
+      values.push(Number(min_stock));
+      paramCount++;
+    }
+
+    if (expiry_alert_days !== undefined) {
+      updates.push(`expiry_alert_days = $${paramCount}`);
+      values.push(Number(expiry_alert_days));
       paramCount++;
     }
 

@@ -77,6 +77,8 @@ export interface Ingredient {
   unit: string;
   cost_per_unit: number;
   stock_quantity: number;
+  min_stock?: number;
+  expiry_alert_days?: number;
   type: string;
   expiry_date?: string | Date;
   description?: string;
@@ -90,6 +92,8 @@ export interface CreateIngredientRequest {
   unit: string;
   cost_per_unit?: number;
   stock_quantity?: number;
+  min_stock?: number;
+  expiry_alert_days?: number;
   type?: string;
   expiry_date?: string | Date;
   description?: string;
@@ -101,6 +105,8 @@ export interface UpdateIngredientRequest {
   unit?: string;
   cost_per_unit?: number;
   stock_quantity?: number;
+  min_stock?: number;
+  expiry_alert_days?: number;
   type?: string;
   expiry_date?: string | Date | null;
   description?: string;
@@ -113,6 +119,8 @@ export interface Package {
   unit: string;
   cost_per_unit: number;
   stock_quantity: number;
+  min_stock?: number;
+  expiry_alert_days?: number;
   expiry_date?: string | Date;
   description?: string;
   created_at: Date;
@@ -125,6 +133,8 @@ export interface CreatePackageRequest {
   unit: string;
   cost_per_unit?: number;
   stock_quantity?: number;
+  min_stock?: number;
+  expiry_alert_days?: number;
   expiry_date?: string | Date;
   description?: string;
 }
@@ -135,6 +145,8 @@ export interface UpdatePackageRequest {
   unit?: string;
   cost_per_unit?: number;
   stock_quantity?: number;
+  min_stock?: number;
+  expiry_alert_days?: number;
   expiry_date?: string | Date | null;
   description?: string;
 }

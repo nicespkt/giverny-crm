@@ -56,6 +56,8 @@ export interface Ingredient {
   unit: string;
   cost_per_unit: number;
   stock_quantity: number;
+  min_stock?: number;
+  expiry_alert_days?: number;
   type: string;
   expiry_date?: string;
   description?: string;
@@ -99,6 +101,8 @@ export interface CreateIngredientDTO {
   unit: string;
   cost_per_unit?: number;
   stock_quantity?: number;
+  min_stock?: number;
+  expiry_alert_days?: number;
   type?: string;
   expiry_date?: string;
   description?: string;
@@ -110,6 +114,8 @@ export interface UpdateIngredientDTO {
   unit?: string;
   cost_per_unit?: number;
   stock_quantity?: number;
+  min_stock?: number;
+  expiry_alert_days?: number;
   type?: string;
   expiry_date?: string;
   description?: string;
@@ -122,6 +128,8 @@ export interface PackageItem {
   unit: string;
   cost_per_unit: number;
   stock_quantity: number;
+  min_stock?: number;
+  expiry_alert_days?: number;
   expiry_date?: string;
   description?: string;
   created_at: string;
@@ -134,6 +142,8 @@ export interface CreatePackageDTO {
   unit: string;
   cost_per_unit?: number;
   stock_quantity?: number;
+  min_stock?: number;
+  expiry_alert_days?: number;
   expiry_date?: string;
   description?: string;
 }
@@ -144,6 +154,8 @@ export interface UpdatePackageDTO {
   unit?: string;
   cost_per_unit?: number;
   stock_quantity?: number;
+  min_stock?: number;
+  expiry_alert_days?: number;
   expiry_date?: string;
   description?: string;
 }

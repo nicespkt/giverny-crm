@@ -12,7 +12,7 @@ router.use(authenticate, authorize(Permission.MENU_MANAGEMENT, Permission.INVENT
 router.get('/', async (req, res) => {
   try {
     const result = await pool.query(
-      'SELECT id, code, name, unit, cost_per_unit, stock_quantity, type, expiry_date, description, created_at, updated_at FROM ingredients ORDER BY name ASC'
+      'SELECT id, code, name, unit, cost_per_unit, stock_quantity, min_stock, expiry_alert_days, type, expiry_date, description, created_at, updated_at FROM ingredients ORDER BY name ASC'
     );
     res.json(result.rows);
   } catch (error) {
@@ -39,7 +39,7 @@ router.get('/:id', async (req, res) => {
 // Create ingredient
 router.post('/', async (req, res) => {
   try {
-    const { code, name, unit, cost_per_unit, stock_quantity, type, expiry_date, description }: CreateIngredientRequest = req.body;
+    const { code, name, unit, cost_per_unit, stock_quantity, min_stock, expiry_alert_days, type, expiry_date, description }: CreateIngredientRequest = req.body;
 
     if (!name || !unit) {
       return res.status(400).json({ error: 'Name and unit are required' });
@@ -47,15 +47,17 @@ router.post('/', async (req, res) => {
 
     const cost = cost_per_unit !== undefined ? Number(cost_per_unit) : 0;
     const stockQty = stock_quantity !== undefined ? Number(stock_quantity) : 0;
+    const minStk = min_stock !== undefined ? Number(min_stock) : 5;
+    const expAlert = expiry_alert_days !== undefined ? Number(expiry_alert_days) : 7;
     const itemType = type || 'RAW_MATERIAL';
     const expDate = expiry_date ? expiry_date : null;
     const itemCode = code?.trim() || null;
 
     const result = await pool.query(
-      `INSERT INTO ingredients (code, name, unit, cost_per_unit, stock_quantity, type, expiry_date, description)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       RETURNING id, code, name, unit, cost_per_unit, stock_quantity, type, expiry_date, description, created_at, updated_at`,
-      [itemCode, name.trim(), unit.trim(), cost, stockQty, itemType, expDate, description?.trim() || null]
+      `INSERT INTO ingredients (code, name, unit, cost_per_unit, stock_quantity, min_stock, expiry_alert_days, type, expiry_date, description)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       RETURNING id, code, name, unit, cost_per_unit, stock_quantity, min_stock, expiry_alert_days, type, expiry_date, description, created_at, updated_at`,
+      [itemCode, name.trim(), unit.trim(), cost, stockQty, minStk, expAlert, itemType, expDate, description?.trim() || null]
     );
 
     const inserted = result.rows[0];
@@ -84,7 +86,7 @@ router.post('/', async (req, res) => {
 router.patch('/:id', async (req, res) => {
   try {
     const id = parseInt(req.params.id);
-    const { code, name, unit, cost_per_unit, stock_quantity, type, expiry_date, description }: UpdateIngredientRequest = req.body;
+    const { code, name, unit, cost_per_unit, stock_quantity, min_stock, expiry_alert_days, type, expiry_date, description }: UpdateIngredientRequest = req.body;
 
     if (
       code === undefined &&
@@ -92,6 +94,8 @@ router.patch('/:id', async (req, res) => {
       unit === undefined &&
       cost_per_unit === undefined &&
       stock_quantity === undefined &&
+      min_stock === undefined &&
+      expiry_alert_days === undefined &&
       type === undefined &&
       expiry_date === undefined &&
       description === undefined
@@ -133,6 +137,18 @@ router.patch('/:id', async (req, res) => {
       paramCount++;
     }
 
+    if (min_stock !== undefined) {
+      updates.push(`min_stock = $${paramCount}`);
+      values.push(Number(min_stock));
+      paramCount++;
+    }
+
+    if (expiry_alert_days !== undefined) {
+      updates.push(`expiry_alert_days = $${paramCount}`);
+      values.push(Number(expiry_alert_days));
+      paramCount++;
+    }
+
     if (description !== undefined) {
       updates.push(`description = $${paramCount}`);
       values.push(description.trim());
@@ -158,7 +174,7 @@ router.patch('/:id', async (req, res) => {
       UPDATE ingredients
       SET ${updates.join(', ')}
       WHERE id = $${paramCount}
-      RETURNING id, code, name, unit, cost_per_unit, stock_quantity, type, expiry_date, description, created_at, updated_at
+      RETURNING id, code, name, unit, cost_per_unit, stock_quantity, min_stock, expiry_alert_days, type, expiry_date, description, created_at, updated_at
     `;
 
     const result = await pool.query(query, values);

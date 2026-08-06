@@ -16,6 +16,8 @@ interface ItemFormData {
   name: string;
   unit: string;
   stock_quantity: string;
+  min_stock: string;
+  expiry_alert_days: string;
   expiry_date: string;
   description: string;
 }
@@ -121,6 +123,18 @@ export const Inventory = () => {
   });
   const [categoryLoading, setCategoryLoading] = useState(false);
   const [deletingCatId, setDeletingCatId] = useState<number | null>(null);
+
+  // 6. Settings Modal State
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [tempLowStockQty, setTempLowStockQty] = useState('5');
+  const [tempExpiryAlertDays, setTempExpiryAlertDays] = useState('');
+
+  // 7. Item-specific Alert Settings Modal
+  const [showItemSettingsModal, setShowItemSettingsModal] = useState(false);
+  const [editingItemSettings, setEditingItemSettings] = useState<{ id: number; name: string; type: string } | null>(null);
+  const [itemMinStock, setItemMinStock] = useState('5');
+  const [itemExpiryAlertDays, setItemExpiryAlertDays] = useState('');
+  const [itemSettingsLoading, setItemSettingsLoading] = useState(false);
 
   const fetchData = async () => {
     try {
@@ -322,6 +336,8 @@ export const Inventory = () => {
       name: '',
       unit: activeTab === 'RAW_MATERIAL' ? 'g' : activeTab === 'PACKAGE' ? 'pcs' : 'pcs',
       stock_quantity: '',
+      min_stock: '5',
+      expiry_alert_days: '',
       expiry_date: '',
       description: '',
     });
@@ -338,12 +354,17 @@ export const Inventory = () => {
     setAddLoading(true);
     setError('');
     try {
+      const minStockVal = addForm.min_stock !== '' ? parseFloat(addForm.min_stock) : 5;
+      const expiryAlertVal = addForm.expiry_alert_days !== '' ? parseInt(addForm.expiry_alert_days, 10) : undefined;
+
       if (addType === 'PACKAGE') {
         const payload: CreatePackageDTO = {
           code: addForm.code.trim() || undefined,
           name: addForm.name.trim(),
           unit: addForm.unit.trim(),
           stock_quantity: addForm.stock_quantity ? parseFloat(addForm.stock_quantity) : 0,
+          min_stock: minStockVal,
+          expiry_alert_days: expiryAlertVal,
           expiry_date: addForm.expiry_date || undefined,
           description: addForm.description.trim() || undefined,
         };
@@ -354,6 +375,8 @@ export const Inventory = () => {
           name: addForm.name.trim(),
           unit: addForm.unit.trim(),
           stock_quantity: addForm.stock_quantity ? parseFloat(addForm.stock_quantity) : 0,
+          min_stock: minStockVal,
+          expiry_alert_days: expiryAlertVal,
           type: addType,
           expiry_date: addForm.expiry_date || undefined,
           description: addForm.description.trim() || undefined,
@@ -391,6 +414,8 @@ export const Inventory = () => {
       name: item.name,
       unit: item.unit,
       stock_quantity: item.stock_quantity !== undefined ? item.stock_quantity.toString() : '0',
+      min_stock: item.min_stock !== undefined && item.min_stock !== null ? item.min_stock.toString() : '5',
+      expiry_alert_days: item.expiry_alert_days !== undefined && item.expiry_alert_days !== null ? item.expiry_alert_days.toString() : '',
       expiry_date: dateStr,
       description: item.description || '',
     });
@@ -410,26 +435,35 @@ export const Inventory = () => {
     setError('');
     try {
       const stockQty = editForm.stock_quantity ? parseFloat(editForm.stock_quantity) : 0;
+      const minStockVal = editForm.min_stock !== '' ? parseFloat(editForm.min_stock) : 5;
+      const expiryAlertVal = editForm.expiry_alert_days !== '' ? parseInt(editForm.expiry_alert_days, 10) : undefined;
+
       if (editingItem.type === 'PACKAGE') {
-        const payload: UpdatePackageDTO = {
-          code: editForm.code.trim() || undefined,
+        const payload: any = {
           name: editForm.name.trim(),
           unit: editForm.unit.trim(),
           stock_quantity: stockQty,
-          expiry_date: editForm.expiry_date || undefined,
-          description: editForm.description.trim() || undefined,
+          min_stock: minStockVal,
         };
+        if (editForm.code.trim()) payload.code = editForm.code.trim();
+        if (expiryAlertVal !== undefined) payload.expiry_alert_days = expiryAlertVal;
+        if (editForm.expiry_date) payload.expiry_date = editForm.expiry_date;
+        if (editForm.description.trim()) payload.description = editForm.description.trim();
+
         await inventoryAPI.updatePackage(editingItem.id, payload);
       } else {
-        const payload: UpdateIngredientDTO = {
-          code: editForm.code.trim() || undefined,
+        const payload: any = {
           name: editForm.name.trim(),
           unit: editForm.unit.trim(),
           stock_quantity: stockQty,
+          min_stock: minStockVal,
           type: editingItem.type,
-          expiry_date: editForm.expiry_date || undefined,
-          description: editForm.description.trim() || undefined,
         };
+        if (editForm.code.trim()) payload.code = editForm.code.trim();
+        if (expiryAlertVal !== undefined) payload.expiry_alert_days = expiryAlertVal;
+        if (editForm.expiry_date) payload.expiry_date = editForm.expiry_date;
+        if (editForm.description.trim()) payload.description = editForm.description.trim();
+
         await ingredientsAPI.update(editingItem.id, payload);
       }
       setShowEditModal(false);
@@ -552,6 +586,76 @@ export const Inventory = () => {
     }
   };
 
+  // Save Alert Settings
+  const handleSaveAlertSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const lowStock = parseFloat(tempLowStockQty);
+    const expiryDays = tempExpiryAlertDays !== '' ? parseInt(tempExpiryAlertDays, 10) : undefined;
+
+    if (isNaN(lowStock) || lowStock < 0) {
+      showErrorMsg('Please enter valid low stock threshold');
+      return;
+    }
+    if (tempExpiryAlertDays !== '' && (isNaN(expiryDays!) || expiryDays! < 0)) {
+      showErrorMsg('Please enter valid expiry alert days');
+      return;
+    }
+
+    setShowSettingsModal(false);
+    const expiryMsg = expiryDays !== undefined ? `, Expiry alert ${expiryDays} days` : ', No expiry alert';
+    showSuccessMsg(`Alert settings updated: Low stock ≤${lowStock}${expiryMsg}`);
+  };
+
+  // Open Item Settings Modal
+  const openItemSettingsModal = (item: Ingredient | PackageItem, type: string) => {
+    setError('');
+    setEditingItemSettings({ id: item.id, name: item.name, type });
+    setItemMinStock(item.min_stock !== undefined && item.min_stock !== null ? item.min_stock.toString() : '5');
+    setItemExpiryAlertDays(item.expiry_alert_days !== undefined && item.expiry_alert_days !== null ? item.expiry_alert_days.toString() : '');
+    setShowItemSettingsModal(true);
+  };
+
+  // Save Item-Specific Alert Settings
+  const handleSaveItemSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingItemSettings) return;
+
+    const minStock = parseFloat(itemMinStock);
+    const expiryDays = itemExpiryAlertDays !== '' ? parseInt(itemExpiryAlertDays, 10) : undefined;
+
+    if (isNaN(minStock) || minStock < 0) {
+      showErrorMsg('Please enter valid min stock threshold');
+      return;
+    }
+    if (itemExpiryAlertDays !== '' && (isNaN(expiryDays!) || expiryDays! < 0)) {
+      showErrorMsg('Please enter valid expiry alert days');
+      return;
+    }
+
+    setItemSettingsLoading(true);
+    setError('');
+    try {
+      const payload: any = { min_stock: minStock };
+      if (expiryDays !== undefined) {
+        payload.expiry_alert_days = expiryDays;
+      }
+
+      if (editingItemSettings.type === 'PACKAGE') {
+        await inventoryAPI.updatePackage(editingItemSettings.id, payload);
+      } else {
+        await ingredientsAPI.update(editingItemSettings.id, payload);
+      }
+      setShowItemSettingsModal(false);
+      setEditingItemSettings(null);
+      fetchData();
+      showSuccessMsg(`Alert settings for "${editingItemSettings.name}" updated successfully`);
+    } catch (err: any) {
+      showErrorMsg(err.response?.data?.error || 'Failed to update alert settings');
+    } finally {
+      setItemSettingsLoading(false);
+    }
+  };
+
   // Common quick unit tags
   const commonUnits = (tab: string) =>
     tab === 'RAW_MATERIAL'
@@ -559,7 +663,7 @@ export const Inventory = () => {
       : ['pcs', 'box', 'pack', 'bag', 'roll', 'set', 'bottle', 'kg'];
 
   // Expiry date badge formatter
-  const renderExpiryStatus = (dateStr?: string | Date) => {
+  const renderExpiryStatus = (dateStr?: string | Date, itemExpiryAlertDays?: number) => {
     if (!dateStr) {
       return <span style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>-</span>;
     }
@@ -608,7 +712,8 @@ export const Inventory = () => {
       );
     }
 
-    if (diffDays <= 7) {
+    const thresholdDays = itemExpiryAlertDays !== undefined && itemExpiryAlertDays !== null ? itemExpiryAlertDays : 7;
+    if (diffDays <= thresholdDays) {
       return (
         <span
           className="badge"
@@ -622,7 +727,7 @@ export const Inventory = () => {
             fontSize: '0.75rem',
             fontWeight: 600,
           }}
-          title={`${diffDays} day(s) remaining`}
+          title={`${diffDays} day(s) remaining (Alert threshold: ≤ ${thresholdDays} days)`}
         >
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <circle cx="12" cy="12" r="10" />
@@ -1005,50 +1110,53 @@ export const Inventory = () => {
           </button>
         </div>
 
-        {/* Table Search Input */}
-        <div style={{ position: 'relative', width: '340px', maxWidth: '100%', marginBottom: '0.5rem' }}>
-          <div style={{ position: 'absolute', left: '0.85rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)', pointerEvents: 'none', display: 'flex', alignItems: 'center' }}>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <circle cx="11" cy="11" r="8" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
-          </div>
-          <input
-            type="text"
-            className="form-input"
-            placeholder="Search code, name, description..."
-            value={tableSearchQuery}
-            onChange={e => setTableSearchQuery(e.target.value)}
-            style={{
-              padding: '0.55rem 0.85rem',
-              paddingLeft: '2.35rem',
-              paddingRight: tableSearchQuery ? '2rem' : '0.85rem',
-              fontSize: '0.875rem',
-              borderRadius: '0.5rem',
-              backgroundColor: 'var(--bg-secondary)',
-            }}
-          />
-          {tableSearchQuery && (
-            <button
-              onClick={() => setTableSearchQuery('')}
+        {/* Right Toolbar Controls: Table Search Input */}
+        <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap', marginBottom: '0.5rem' }}>
+          {/* Table Search Input */}
+          <div style={{ position: 'relative', width: '320px', maxWidth: '100%' }}>
+            <div style={{ position: 'absolute', left: '0.85rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)', pointerEvents: 'none', display: 'flex', alignItems: 'center' }}>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+            </div>
+            <input
+              type="text"
+              className="form-input"
+              placeholder="Search code, name, description..."
+              value={tableSearchQuery}
+              onChange={e => setTableSearchQuery(e.target.value)}
               style={{
-                position: 'absolute',
-                right: '0.6rem',
-                top: '50%',
-                transform: 'translateY(-50%)',
-                background: 'none',
-                border: 'none',
-                color: 'var(--text-secondary)',
-                cursor: 'pointer',
-                fontSize: '0.9rem',
-                padding: '2px 5px',
-                borderRadius: '50%',
+                padding: '0.55rem 0.85rem',
+                paddingLeft: '2.35rem',
+                paddingRight: tableSearchQuery ? '2rem' : '0.85rem',
+                fontSize: '0.875rem',
+                borderRadius: '0.5rem',
+                backgroundColor: 'var(--bg-secondary)',
               }}
-              title="Clear search"
-            >
-              ✕
-            </button>
-          )}
+            />
+            {tableSearchQuery && (
+              <button
+                onClick={() => setTableSearchQuery('')}
+                style={{
+                  position: 'absolute',
+                  right: '0.6rem',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  background: 'none',
+                  border: 'none',
+                  color: 'var(--text-secondary)',
+                  cursor: 'pointer',
+                  fontSize: '0.9rem',
+                  padding: '2px 5px',
+                  borderRadius: '50%',
+                }}
+                title="Clear search"
+              >
+                ✕
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -1096,6 +1204,7 @@ export const Inventory = () => {
               <tbody>
                 {paginatedTableData.map((item) => {
                   const displayCode = item.code || `${currentPrefixCode}-${String(item.id).padStart(4, '0')}`;
+                  const itemMinStock = item.min_stock !== undefined && item.min_stock !== null ? Number(item.min_stock) : 5;
                   return (
                     <tr key={item.id}>
                       <td>
@@ -1146,13 +1255,58 @@ export const Inventory = () => {
                           </div>
                         ) : (
                           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
-                            <span style={{
-                              fontWeight: 600,
-                              fontSize: '0.9375rem',
-                              color: Number(item.stock_quantity) <= 0 ? 'var(--danger)' : 'var(--text-primary)',
-                            }}>
-                              {Number(item.stock_quantity).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
-                            </span>
+                            {Number(item.stock_quantity) <= 0 ? (
+                              <span
+                                className="badge"
+                                style={{
+                                  backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                                  color: '#ef4444',
+                                  border: '1px solid rgba(239, 68, 68, 0.3)',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '0.3rem',
+                                  fontSize: '0.8125rem',
+                                  fontWeight: 700,
+                                }}
+                                title="Out of Stock (0 remaining)"
+                              >
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                                  <circle cx="12" cy="12" r="10" />
+                                  <line x1="4.93" y1="4.93" x2="19.07" y2="19.07" />
+                                </svg>
+                                0 (Out of stock)
+                              </span>
+                            ) : Number(item.stock_quantity) <= itemMinStock ? (
+                              <span
+                                className="badge"
+                                style={{
+                                  backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                                  color: '#f59e0b',
+                                  border: '1px solid rgba(245, 158, 11, 0.3)',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '0.3rem',
+                                  fontSize: '0.8125rem',
+                                  fontWeight: 700,
+                                }}
+                                title={`Low Stock Alert (≤ ${itemMinStock} ${item.unit})`}
+                              >
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                                  <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                                  <line x1="12" y1="9" x2="12" y2="13" />
+                                  <line x1="12" y1="17" x2="12.01" y2="17" />
+                                </svg>
+                                {Number(item.stock_quantity).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })} (Low stock)
+                              </span>
+                            ) : (
+                              <span style={{
+                                fontWeight: 600,
+                                fontSize: '0.9375rem',
+                                color: 'var(--text-primary)',
+                              }}>
+                                {Number(item.stock_quantity).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
+                              </span>
+                            )}
                             <button
                               onClick={() => handleInlineEditClick(item.id, Number(item.stock_quantity))}
                               style={{
@@ -1177,13 +1331,32 @@ export const Inventory = () => {
                         <span className="badge badge-secondary" style={{ fontSize: '0.8125rem', padding: '0.25rem 0.6rem' }}>{item.unit}</span>
                       </td>
                       <td>
-                        {renderExpiryStatus(item.expiry_date)}
+                        {renderExpiryStatus(item.expiry_date, item.expiry_alert_days)}
                       </td>
                       <td style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', maxWidth: '200px', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
                         {item.description || '-'}
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         <div style={{ display: 'inline-flex', gap: '0.5rem', alignItems: 'center' }}>
+                          {/* Settings Button */}
+                          <button
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => openItemSettingsModal(item, activeTab)}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.4rem',
+                              padding: '0.35rem 0.75rem',
+                              fontSize: '0.875rem',
+                            }}
+                            title="Alert settings for this item"
+                          >
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                              <circle cx="12" cy="12" r="3" />
+                              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                            </svg>
+                          </button>
+
                           {/* Edit Button */}
                           <button
                             className="btn btn-secondary btn-sm"
@@ -1904,7 +2077,64 @@ export const Inventory = () => {
                   </div>
                 </div>
 
-                {/* Row 5: Description */}
+                {/* Row 5: Alert Settings */}
+                <div style={{
+                  backgroundColor: 'var(--bg-secondary)',
+                  padding: '1.25rem',
+                  borderRadius: '0.875rem',
+                  border: '1px solid var(--border-color)',
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem' }}>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" strokeWidth="2">
+                      <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                      <line x1="12" y1="9" x2="12" y2="13" />
+                      <line x1="12" y1="17" x2="12.01" y2="17" />
+                    </svg>
+                    <span style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--text-primary)' }}>
+                      Alert Settings
+                    </span>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem' }}>
+                    <div className="form-group" style={{ margin: 0 }}>
+                      <label className="form-label" style={{ fontSize: '0.9375rem', fontWeight: 600 }}>
+                        Low Stock Threshold
+                      </label>
+                      <p style={{ margin: '0 0 0.5rem 0', color: 'var(--text-secondary)', fontSize: '0.8125rem', lineHeight: 1.4 }}>
+                        Alert when stock ≤ this value
+                      </p>
+                      <input
+                        type="number"
+                        className="form-input"
+                        min="0"
+                        step="0.01"
+                        placeholder="5"
+                        value={addForm.min_stock}
+                        onChange={e => setAddForm({ ...addForm, min_stock: e.target.value })}
+                        style={{ fontSize: '1rem', padding: '0.75rem 1rem', borderRadius: '0.625rem' }}
+                      />
+                    </div>
+                    <div className="form-group" style={{ margin: 0 }}>
+                      <label className="form-label" style={{ fontSize: '0.9375rem', fontWeight: 600 }}>
+                        Expiry Warning (Days)
+                      </label>
+                      <p style={{ margin: '0 0 0.5rem 0', color: 'var(--text-secondary)', fontSize: '0.8125rem', lineHeight: 1.4 }}>
+                        Alert when expiry ≤ this many days
+                      </p>
+                      <input
+                        type="number"
+                        className="form-input"
+                        min="1"
+                        step="1"
+                        placeholder="7"
+                        value={addForm.expiry_alert_days}
+                        onChange={e => setAddForm({ ...addForm, expiry_alert_days: e.target.value })}
+                        style={{ fontSize: '1rem', padding: '0.75rem 1rem', borderRadius: '0.625rem' }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Row 6: Description */}
                 <div className="form-group" style={{ margin: 0 }}>
                   <label className="form-label" style={{ fontSize: '1.0625rem', fontWeight: 600 }}>
                     Description / Notes
@@ -2475,6 +2705,451 @@ export const Inventory = () => {
                 </button>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* 5. INVENTORY ALERT SETTINGS MODAL (GEAR ICON)                             */}
+      {/* ========================================================================= */}
+      {showSettingsModal && (
+        <div className="modal-backdrop" onClick={() => setShowSettingsModal(false)}>
+          <div
+            className="modal"
+            style={{
+              maxWidth: '520px',
+              width: '90%',
+              padding: 0,
+              overflow: 'hidden',
+              borderRadius: '1.25rem',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.7)',
+              border: '1px solid var(--border-color)',
+            }}
+            onClick={e => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div style={{
+              padding: '1.5rem 1.75rem',
+              borderBottom: '1px solid var(--border-color)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              backgroundColor: 'var(--bg-secondary)',
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div style={{
+                  width: '42px',
+                  height: '42px',
+                  borderRadius: '0.75rem',
+                  backgroundColor: 'var(--primary-light)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: 'var(--primary)',
+                }}>
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <circle cx="12" cy="12" r="3" />
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                  </svg>
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                    Inventory Alert Settings
+                  </h3>
+                  <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                    Configure automatic warnings for low stock & expiring items
+                  </p>
+                </div>
+              </div>
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => setShowSettingsModal(false)}
+                style={{ padding: '0.35rem 0.65rem', borderRadius: '0.5rem', fontSize: '1rem' }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveAlertSettings}>
+              <div style={{ padding: '1.75rem', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+                
+                {/* 1. Low Stock Alert Section */}
+                <div style={{
+                  backgroundColor: 'var(--bg-secondary)',
+                  padding: '1.25rem',
+                  borderRadius: '0.875rem',
+                  border: '1px solid var(--border-color)',
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" strokeWidth="2.5">
+                      <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                      <line x1="12" y1="9" x2="12" y2="13" />
+                      <line x1="12" y1="17" x2="12.01" y2="17" />
+                    </svg>
+                    <label style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--text-primary)', margin: 0 }}>
+                      Low Stock Alert Threshold
+                    </label>
+                  </div>
+                  <p style={{ margin: '0 0 0.875rem 0', color: 'var(--text-secondary)', fontSize: '0.875rem', lineHeight: 1.4 }}>
+                    Highlight items with <strong>"Low stock"</strong> warning when stock quantity is less than or equal to:
+                  </p>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
+                    <div style={{ position: 'relative', flex: 1 }}>
+                      <input
+                        type="number"
+                        min="0"
+                        max="1000000"
+                        className="form-input"
+                        value={tempLowStockQty}
+                        onChange={(e) => setTempLowStockQty(e.target.value)}
+                        placeholder="e.g. 5"
+                        style={{ fontSize: '1.0625rem', padding: '0.65rem 1rem', paddingRight: '4.5rem', fontWeight: 600 }}
+                        required
+                      />
+                      <span style={{ position: 'absolute', right: '1rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)', fontWeight: 600, fontSize: '0.875rem' }}>
+                        Units
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Quick selection presets for Low Stock */}
+                  <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 500, marginRight: '0.25rem' }}>Presets:</span>
+                    {[1, 3, 5, 10, 20, 50].map((qty) => (
+                      <button
+                        key={qty}
+                        type="button"
+                        onClick={() => setTempLowStockQty(String(qty))}
+                        style={{
+                          padding: '0.25rem 0.65rem',
+                          borderRadius: '0.375rem',
+                          border: tempLowStockQty === String(qty) ? '1px solid #f59e0b' : '1px solid var(--border-color)',
+                          backgroundColor: tempLowStockQty === String(qty) ? 'rgba(245, 158, 11, 0.15)' : 'rgba(255, 255, 255, 0.04)',
+                          color: tempLowStockQty === String(qty) ? '#f59e0b' : 'var(--text-secondary)',
+                          fontSize: '0.8125rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        ≤ {qty}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 2. Expiry Warning Alert Section */}
+                <div style={{
+                  backgroundColor: 'var(--bg-secondary)',
+                  padding: '1.25rem',
+                  borderRadius: '0.875rem',
+                  border: '1px solid var(--border-color)',
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" strokeWidth="2">
+                      <circle cx="12" cy="12" r="10" />
+                      <polyline points="12 6 12 12 16 14" />
+                    </svg>
+                    <label style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--text-primary)', margin: 0 }}>
+                      Expiry Warning Threshold
+                    </label>
+                  </div>
+                  <p style={{ margin: '0 0 0.875rem 0', color: 'var(--text-secondary)', fontSize: '0.875rem', lineHeight: 1.4 }}>
+                    Highlight items with <strong>"Expiring Soon"</strong> badge when expiry date is within:
+                  </p>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
+                    <div style={{ position: 'relative', flex: 1 }}>
+                      <input
+                        type="number"
+                        min="1"
+                        max="3650"
+                        className="form-input"
+                        value={tempExpiryAlertDays}
+                        onChange={(e) => setTempExpiryAlertDays(e.target.value)}
+                        placeholder="e.g. 7 (leave empty to disable)"
+                        style={{ fontSize: '1.0625rem', padding: '0.65rem 1rem', paddingRight: '4.5rem', fontWeight: 600 }}
+                      />
+                      <span style={{ position: 'absolute', right: '1rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)', fontWeight: 600, fontSize: '0.875rem' }}>
+                        Days
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Quick selection presets for Expiry */}
+                  <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 500, marginRight: '0.25rem' }}>Presets:</span>
+                    {[3, 7, 14, 30, 60, 90].map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => setTempExpiryDays(String(d))}
+                        style={{
+                          padding: '0.25rem 0.65rem',
+                          borderRadius: '0.375rem',
+                          border: tempExpiryAlertDays === String(d) ? '1px solid #f59e0b' : '1px solid var(--border-color)',
+                          backgroundColor: tempExpiryAlertDays === String(d) ? 'rgba(245, 158, 11, 0.15)' : 'rgba(255, 255, 255, 0.04)',
+                          color: tempExpiryAlertDays === String(d) ? '#f59e0b' : 'var(--text-secondary)',
+                          fontSize: '0.8125rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {d}d
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+              </div>
+
+              {/* Modal Footer */}
+              <div className="modal-footer" style={{ padding: '1.25rem 1.75rem' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setShowSettingsModal(false)}
+                  style={{ padding: '0.65rem 1.25rem' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  style={{
+                    padding: '0.65rem 1.75rem',
+                    fontWeight: 600,
+                    boxShadow: '0 4px 14px rgba(99, 102, 241, 0.3)',
+                  }}
+                >
+                  Save Settings
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* 6. ITEM-SPECIFIC ALERT SETTINGS MODAL                                    */}
+      {/* ========================================================================= */}
+      {showItemSettingsModal && editingItemSettings && (
+        <div className="modal-backdrop" onClick={() => setShowItemSettingsModal(false)}>
+          <div
+            className="modal"
+            style={{
+              maxWidth: '520px',
+              width: '90%',
+              padding: 0,
+              overflow: 'hidden',
+              borderRadius: '1.25rem',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.7)',
+              border: '1px solid var(--border-color)',
+            }}
+            onClick={e => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div style={{
+              padding: '1.5rem 1.75rem',
+              borderBottom: '1px solid var(--border-color)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              backgroundColor: 'var(--bg-secondary)',
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div style={{
+                  width: '42px',
+                  height: '42px',
+                  borderRadius: '0.75rem',
+                  backgroundColor: 'var(--primary-light)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: 'var(--primary)',
+                }}>
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <circle cx="12" cy="12" r="3" />
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                  </svg>
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                    Item Alert Settings
+                  </h3>
+                  <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                    {editingItemSettings.name}
+                  </p>
+                </div>
+              </div>
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => setShowItemSettingsModal(false)}
+                style={{ padding: '0.35rem 0.65rem', borderRadius: '0.5rem', fontSize: '1rem' }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveItemSettings}>
+              <div style={{ padding: '1.75rem', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+
+                {/* 1. Low Stock Alert Section */}
+                <div style={{
+                  backgroundColor: 'var(--bg-secondary)',
+                  padding: '1.25rem',
+                  borderRadius: '0.875rem',
+                  border: '1px solid var(--border-color)',
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" strokeWidth="2.5">
+                      <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                      <line x1="12" y1="9" x2="12" y2="13" />
+                      <line x1="12" y1="17" x2="12.01" y2="17" />
+                    </svg>
+                    <label style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--text-primary)', margin: 0 }}>
+                      Min Stock Threshold
+                    </label>
+                  </div>
+                  <p style={{ margin: '0 0 0.875rem 0', color: 'var(--text-secondary)', fontSize: '0.875rem', lineHeight: 1.4 }}>
+                    Show <strong>"Low stock"</strong> warning when quantity ≤
+                  </p>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
+                    <div style={{ position: 'relative', flex: 1 }}>
+                      <input
+                        type="number"
+                        min="0"
+                        max="1000000"
+                        step="0.01"
+                        className="form-input"
+                        value={itemMinStock}
+                        onChange={(e) => setItemMinStock(e.target.value)}
+                        placeholder="e.g. 5"
+                        style={{ fontSize: '1.0625rem', padding: '0.65rem 1rem', paddingRight: '4.5rem', fontWeight: 600 }}
+                        required
+                      />
+                      <span style={{ position: 'absolute', right: '1rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)', fontWeight: 600, fontSize: '0.875rem' }}>
+                        Units
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Quick selection presets */}
+                  <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 500, marginRight: '0.25rem' }}>Presets:</span>
+                    {[1, 3, 5, 10, 20, 50].map((qty) => (
+                      <button
+                        key={qty}
+                        type="button"
+                        onClick={() => setItemMinStock(String(qty))}
+                        style={{
+                          padding: '0.25rem 0.65rem',
+                          borderRadius: '0.375rem',
+                          border: itemMinStock === String(qty) ? '1px solid #f59e0b' : '1px solid var(--border-color)',
+                          backgroundColor: itemMinStock === String(qty) ? 'rgba(245, 158, 11, 0.15)' : 'rgba(255, 255, 255, 0.04)',
+                          color: itemMinStock === String(qty) ? '#f59e0b' : 'var(--text-secondary)',
+                          fontSize: '0.8125rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        ≤ {qty}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 2. Expiry Warning Alert Section */}
+                <div style={{
+                  backgroundColor: 'var(--bg-secondary)',
+                  padding: '1.25rem',
+                  borderRadius: '0.875rem',
+                  border: '1px solid var(--border-color)',
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" strokeWidth="2">
+                      <circle cx="12" cy="12" r="10" />
+                      <polyline points="12 6 12 12 16 14" />
+                    </svg>
+                    <label style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--text-primary)', margin: 0 }}>
+                      Expiry Alert Days
+                    </label>
+                  </div>
+                  <p style={{ margin: '0 0 0.875rem 0', color: 'var(--text-secondary)', fontSize: '0.875rem', lineHeight: 1.4 }}>
+                    Show <strong>"Expiring Soon"</strong> badge when expiry within:
+                  </p>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
+                    <div style={{ position: 'relative', flex: 1 }}>
+                      <input
+                        type="number"
+                        min="1"
+                        max="3650"
+                        className="form-input"
+                        value={itemExpiryAlertDays}
+                        onChange={(e) => setItemExpiryAlertDays(e.target.value)}
+                        placeholder="e.g. 7 (leave empty to disable)"
+                        style={{ fontSize: '1.0625rem', padding: '0.65rem 1rem', paddingRight: '4.5rem', fontWeight: 600 }}
+                      />
+                      <span style={{ position: 'absolute', right: '1rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)', fontWeight: 600, fontSize: '0.875rem' }}>
+                        Days
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Quick selection presets */}
+                  <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 500, marginRight: '0.25rem' }}>Presets:</span>
+                    {[3, 7, 14, 30, 60, 90].map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => setItemExpiryAlertDays(String(d))}
+                        style={{
+                          padding: '0.25rem 0.65rem',
+                          borderRadius: '0.375rem',
+                          border: itemExpiryAlertDays === String(d) ? '1px solid #f59e0b' : '1px solid var(--border-color)',
+                          backgroundColor: itemExpiryAlertDays === String(d) ? 'rgba(245, 158, 11, 0.15)' : 'rgba(255, 255, 255, 0.04)',
+                          color: itemExpiryAlertDays === String(d) ? '#f59e0b' : 'var(--text-secondary)',
+                          fontSize: '0.8125rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {d}d
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+              </div>
+
+              {/* Modal Footer */}
+              <div className="modal-footer" style={{ padding: '1.25rem 1.75rem' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setShowItemSettingsModal(false)}
+                  disabled={itemSettingsLoading}
+                  style={{ padding: '0.65rem 1.25rem' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={itemSettingsLoading}
+                  style={{
+                    padding: '0.65rem 1.75rem',
+                    fontWeight: 600,
+                    boxShadow: '0 4px 14px rgba(99, 102, 241, 0.3)',
+                  }}
+                >
+                  {itemSettingsLoading ? 'Saving...' : 'Save Settings'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
