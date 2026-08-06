@@ -241,6 +241,7 @@ export const initDatabase = async () => {
         fulfilled_by INTEGER REFERENCES users(id),
         status VARCHAR(50) DEFAULT 'PENDING',
         notes TEXT,
+        order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
@@ -305,6 +306,18 @@ export const initDatabase = async () => {
       await client.query(`DELETE FROM ingredients WHERE type = 'PACKAGE'`);
       console.log('Migration complete: PACKAGE items moved to packages table');
     }
+
+    // Add order_id to material_requests if it doesn't exist
+    await client.query(`
+      ALTER TABLE material_requests 
+      ADD COLUMN IF NOT EXISTS order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL;
+    `);
+
+    // Add notes to order_items if it doesn't exist
+    await client.query(`
+      ALTER TABLE order_items 
+      ADD COLUMN IF NOT EXISTS notes TEXT;
+    `);
 
     // Sync admin password with environment variable on startup
     const adminUsername = process.env.ADMIN_USERNAME;

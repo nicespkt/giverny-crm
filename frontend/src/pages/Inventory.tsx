@@ -61,14 +61,17 @@ export const Inventory = () => {
   // Main Table Search Query
   const [tableSearchQuery, setTableSearchQuery] = useState('');
 
+  // Stock / Expiry Filter Toggle
+  const [stockFilter, setStockFilter] = useState<'all' | 'low_stock' | 'expiring_soon'>('all');
+
   // Main Table Pagination & Rows Per Page State
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(10);
 
-  // Reset to page 1 when active tab or search query changes
+  // Reset to page 1 when active tab, search query, or filter changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [activeTab, tableSearchQuery]);
+  }, [activeTab, tableSearchQuery, stockFilter]);
 
   // Inline Stock Quick Edit
   const [inlineEditingId, setInlineEditingId] = useState<number | null>(null);
@@ -126,13 +129,13 @@ export const Inventory = () => {
 
   // 6. Settings Modal State
   const [showSettingsModal, setShowSettingsModal] = useState(false);
-  const [tempLowStockQty, setTempLowStockQty] = useState('5');
+  const [tempLowStockQty, setTempLowStockQty] = useState('');
   const [tempExpiryAlertDays, setTempExpiryAlertDays] = useState('');
 
   // 7. Item-specific Alert Settings Modal
   const [showItemSettingsModal, setShowItemSettingsModal] = useState(false);
   const [editingItemSettings, setEditingItemSettings] = useState<{ id: number; name: string; type: string } | null>(null);
-  const [itemMinStock, setItemMinStock] = useState('5');
+  const [itemMinStock, setItemMinStock] = useState('');
   const [itemExpiryAlertDays, setItemExpiryAlertDays] = useState('');
   const [itemSettingsLoading, setItemSettingsLoading] = useState(false);
 
@@ -336,7 +339,7 @@ export const Inventory = () => {
       name: '',
       unit: activeTab === 'RAW_MATERIAL' ? 'g' : activeTab === 'PACKAGE' ? 'pcs' : 'pcs',
       stock_quantity: '',
-      min_stock: '5',
+      min_stock: '',
       expiry_alert_days: '',
       expiry_date: '',
       description: '',
@@ -354,7 +357,7 @@ export const Inventory = () => {
     setAddLoading(true);
     setError('');
     try {
-      const minStockVal = addForm.min_stock !== '' ? parseFloat(addForm.min_stock) : 5;
+      const minStockVal = addForm.min_stock !== '' ? parseFloat(addForm.min_stock) : undefined;
       const expiryAlertVal = addForm.expiry_alert_days !== '' ? parseInt(addForm.expiry_alert_days, 10) : undefined;
 
       if (addType === 'PACKAGE') {
@@ -414,7 +417,7 @@ export const Inventory = () => {
       name: item.name,
       unit: item.unit,
       stock_quantity: item.stock_quantity !== undefined ? item.stock_quantity.toString() : '0',
-      min_stock: item.min_stock !== undefined && item.min_stock !== null ? item.min_stock.toString() : '5',
+      min_stock: item.min_stock !== undefined && item.min_stock !== null ? item.min_stock.toString() : '',
       expiry_alert_days: item.expiry_alert_days !== undefined && item.expiry_alert_days !== null ? item.expiry_alert_days.toString() : '',
       expiry_date: dateStr,
       description: item.description || '',
@@ -435,8 +438,8 @@ export const Inventory = () => {
     setError('');
     try {
       const stockQty = editForm.stock_quantity ? parseFloat(editForm.stock_quantity) : 0;
-      const minStockVal = editForm.min_stock !== '' ? parseFloat(editForm.min_stock) : 5;
-      const expiryAlertVal = editForm.expiry_alert_days !== '' ? parseInt(editForm.expiry_alert_days, 10) : undefined;
+      const minStockVal = editForm.min_stock !== '' ? parseFloat(editForm.min_stock) : null;
+      const expiryAlertVal = editForm.expiry_alert_days !== '' ? parseInt(editForm.expiry_alert_days, 10) : null;
 
       if (editingItem.type === 'PACKAGE') {
         const payload: any = {
@@ -610,7 +613,7 @@ export const Inventory = () => {
   const openItemSettingsModal = (item: Ingredient | PackageItem, type: string) => {
     setError('');
     setEditingItemSettings({ id: item.id, name: item.name, type });
-    setItemMinStock(item.min_stock !== undefined && item.min_stock !== null ? item.min_stock.toString() : '5');
+    setItemMinStock(item.min_stock !== undefined && item.min_stock !== null ? item.min_stock.toString() : '');
     setItemExpiryAlertDays(item.expiry_alert_days !== undefined && item.expiry_alert_days !== null ? item.expiry_alert_days.toString() : '');
     setShowItemSettingsModal(true);
   };
@@ -620,26 +623,33 @@ export const Inventory = () => {
     e.preventDefault();
     if (!editingItemSettings) return;
 
-    const minStock = parseFloat(itemMinStock);
-    const expiryDays = itemExpiryAlertDays !== '' ? parseInt(itemExpiryAlertDays, 10) : undefined;
+    const payload: any = {};
 
-    if (isNaN(minStock) || minStock < 0) {
-      showErrorMsg('Please enter valid min stock threshold');
-      return;
+    if (itemMinStock !== '') {
+      const minStock = parseFloat(itemMinStock);
+      if (isNaN(minStock) || minStock < 0) {
+        showErrorMsg('Please enter valid min stock threshold');
+        return;
+      }
+      payload.min_stock = minStock;
+    } else {
+      payload.min_stock = null;
     }
-    if (itemExpiryAlertDays !== '' && (isNaN(expiryDays!) || expiryDays! < 0)) {
-      showErrorMsg('Please enter valid expiry alert days');
-      return;
+
+    if (itemExpiryAlertDays !== '') {
+      const expiryDays = parseInt(itemExpiryAlertDays, 10);
+      if (isNaN(expiryDays) || expiryDays < 0) {
+        showErrorMsg('Please enter valid expiry alert days');
+        return;
+      }
+      payload.expiry_alert_days = expiryDays;
+    } else {
+      payload.expiry_alert_days = null;
     }
 
     setItemSettingsLoading(true);
     setError('');
     try {
-      const payload: any = { min_stock: minStock };
-      if (expiryDays !== undefined) {
-        payload.expiry_alert_days = expiryDays;
-      }
-
       if (editingItemSettings.type === 'PACKAGE') {
         await inventoryAPI.updatePackage(editingItemSettings.id, payload);
       } else {
@@ -712,8 +722,8 @@ export const Inventory = () => {
       );
     }
 
-    const thresholdDays = itemExpiryAlertDays !== undefined && itemExpiryAlertDays !== null ? itemExpiryAlertDays : 7;
-    if (diffDays <= thresholdDays) {
+    const thresholdDays = itemExpiryAlertDays !== undefined && itemExpiryAlertDays !== null ? itemExpiryAlertDays : null;
+    if (thresholdDays !== null && diffDays <= thresholdDays) {
       return (
         <span
           className="badge"
@@ -760,13 +770,64 @@ export const Inventory = () => {
 
   // Filtered Table Data based on main table search
   const filteredTableData = rawData.filter(item => {
-    if (!tableSearchQuery.trim()) return true;
-    const q = tableSearchQuery.toLowerCase().trim();
-    const displayCode = (item.code || `${currentPrefixCode}-${String(item.id).padStart(4, '0')}`).toLowerCase();
-    const name = (item.name || '').toLowerCase();
-    const desc = (item.description || '').toLowerCase();
-    return displayCode.includes(q) || name.includes(q) || desc.includes(q);
+    // Text search filter
+    if (tableSearchQuery.trim()) {
+      const q = tableSearchQuery.toLowerCase().trim();
+      const displayCode = (item.code || `${currentPrefixCode}-${String(item.id).padStart(4, '0')}`).toLowerCase();
+      const name = (item.name || '').toLowerCase();
+      const desc = (item.description || '').toLowerCase();
+      if (!(displayCode.includes(q) || name.includes(q) || desc.includes(q))) return false;
+    }
+
+    // Stock / Expiry filter
+    if (stockFilter === 'low_stock') {
+      const qty = Number(item.stock_quantity);
+      const minStock = item.min_stock !== undefined && item.min_stock !== null ? Number(item.min_stock) : null;
+      // Show items that are out of stock OR at/below their min_stock threshold
+      if (qty <= 0) return true;
+      if (minStock !== null && qty <= minStock) return true;
+      return false;
+    }
+    if (stockFilter === 'expiring_soon') {
+      if (!item.expiry_date) return false;
+      const expDate = new Date(item.expiry_date);
+      if (isNaN(expDate.getTime())) return false;
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const target = new Date(expDate);
+      target.setHours(0, 0, 0, 0);
+      const diffDays = Math.ceil((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+      // Already expired
+      if (diffDays < 0) return true;
+      // Within alert threshold (or default 30 days if no threshold set)
+      const threshold = item.expiry_alert_days !== undefined && item.expiry_alert_days !== null ? Number(item.expiry_alert_days) : 30;
+      return diffDays <= threshold;
+    }
+
+    return true;
   });
+
+  // Count items matching each filter for badge display
+  const lowStockCount = rawData.filter(item => {
+    const qty = Number(item.stock_quantity);
+    if (qty <= 0) return true;
+    const minStock = item.min_stock !== undefined && item.min_stock !== null ? Number(item.min_stock) : null;
+    return minStock !== null && qty <= minStock;
+  }).length;
+
+  const expiringSoonCount = rawData.filter(item => {
+    if (!item.expiry_date) return false;
+    const expDate = new Date(item.expiry_date);
+    if (isNaN(expDate.getTime())) return false;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const target = new Date(expDate);
+    target.setHours(0, 0, 0, 0);
+    const diffDays = Math.ceil((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+    if (diffDays < 0) return true;
+    const threshold = item.expiry_alert_days !== undefined && item.expiry_alert_days !== null ? Number(item.expiry_alert_days) : 30;
+    return diffDays <= threshold;
+  }).length;
 
   // Pagination Calculations
   const totalItems = filteredTableData.length;
@@ -934,8 +995,96 @@ export const Inventory = () => {
           </p>
         </div>
 
-        {/* 2 Primary Header Buttons */}
-        <div style={{ display: 'flex', gap: '0.875rem', alignItems: 'center' }}>
+        {/* Filter + Action Buttons */}
+        <div style={{ display: 'flex', gap: '0.625rem', alignItems: 'center', flexWrap: 'wrap' }}>
+          {/* Filter: Low Stock */}
+          <button
+            onClick={() => setStockFilter(stockFilter === 'low_stock' ? 'all' : 'low_stock')}
+            className="btn"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.4rem',
+              padding: '0.55rem 1rem',
+              borderRadius: '0.5rem',
+              fontWeight: 600,
+              fontSize: '0.875rem',
+              backgroundColor: stockFilter === 'low_stock' ? 'rgba(245, 158, 11, 0.15)' : 'var(--bg-secondary)',
+              border: stockFilter === 'low_stock' ? '1.5px solid #f59e0b' : '1.5px solid var(--border-color)',
+              color: stockFilter === 'low_stock' ? '#f59e0b' : 'var(--text-secondary)',
+              cursor: 'pointer',
+              transition: 'all 0.2s ease',
+            }}
+            title="Show items with low or zero stock"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+              <line x1="12" y1="9" x2="12" y2="13" />
+              <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+            Low Stock
+            {lowStockCount > 0 && (
+              <span style={{
+                backgroundColor: stockFilter === 'low_stock' ? '#f59e0b' : 'rgba(245, 158, 11, 0.8)',
+                color: '#fff',
+                fontSize: '0.6875rem',
+                fontWeight: 700,
+                padding: '0.1rem 0.45rem',
+                borderRadius: '9999px',
+                minWidth: '18px',
+                textAlign: 'center',
+                lineHeight: '1.3',
+              }}>
+                {lowStockCount}
+              </span>
+            )}
+          </button>
+
+          {/* Filter: Expiring Soon */}
+          <button
+            onClick={() => setStockFilter(stockFilter === 'expiring_soon' ? 'all' : 'expiring_soon')}
+            className="btn"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.4rem',
+              padding: '0.55rem 1rem',
+              borderRadius: '0.5rem',
+              fontWeight: 600,
+              fontSize: '0.875rem',
+              backgroundColor: stockFilter === 'expiring_soon' ? 'rgba(239, 68, 68, 0.12)' : 'var(--bg-secondary)',
+              border: stockFilter === 'expiring_soon' ? '1.5px solid #ef4444' : '1.5px solid var(--border-color)',
+              color: stockFilter === 'expiring_soon' ? '#ef4444' : 'var(--text-secondary)',
+              cursor: 'pointer',
+              transition: 'all 0.2s ease',
+            }}
+            title="Show items expiring soon or already expired"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <circle cx="12" cy="12" r="10" />
+              <polyline points="12 6 12 12 16 14" />
+            </svg>
+            Expiring Soon
+            {expiringSoonCount > 0 && (
+              <span style={{
+                backgroundColor: stockFilter === 'expiring_soon' ? '#ef4444' : 'rgba(239, 68, 68, 0.8)',
+                color: '#fff',
+                fontSize: '0.6875rem',
+                fontWeight: 700,
+                padding: '0.1rem 0.45rem',
+                borderRadius: '9999px',
+                minWidth: '18px',
+                textAlign: 'center',
+                lineHeight: '1.3',
+              }}>
+                {expiringSoonCount}
+              </span>
+            )}
+          </button>
+
+          {/* Divider */}
+          <div style={{ width: '1px', height: '28px', backgroundColor: 'var(--border-color)', margin: '0 0.25rem' }} />
+
           {/* Button 1: Restock Item */}
           <button
             onClick={openRestockModal}
@@ -1181,10 +1330,14 @@ export const Inventory = () => {
               </svg>
             </div>
             <div style={{ fontSize: '1.125rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.35rem' }}>
-              {tableSearchQuery ? 'No matching items found' : `No items in ${currentCategory.label}`}
+              {stockFilter === 'low_stock' ? 'No low stock items' : stockFilter === 'expiring_soon' ? 'No expiring items' : tableSearchQuery ? 'No matching items found' : `No items in ${currentCategory.label}`}
             </div>
             <p style={{ margin: 0, fontSize: '0.9375rem' }}>
-              {tableSearchQuery ? `No results match "${tableSearchQuery}". Try clearing search.` : 'Click "Add New Item" to create the first item in this category.'}
+              {stockFilter === 'low_stock'
+                ? 'All items have sufficient stock levels. Great job! 🎉'
+                : stockFilter === 'expiring_soon'
+                ? 'No items are expiring soon or expired. Everything looks good! ✅'
+                : tableSearchQuery ? `No results match "${tableSearchQuery}". Try clearing search.` : 'Click "Add New Item" to create the first item in this category.'}
             </p>
           </div>
         ) : (
@@ -1204,7 +1357,7 @@ export const Inventory = () => {
               <tbody>
                 {paginatedTableData.map((item) => {
                   const displayCode = item.code || `${currentPrefixCode}-${String(item.id).padStart(4, '0')}`;
-                  const itemMinStock = item.min_stock !== undefined && item.min_stock !== null ? Number(item.min_stock) : 5;
+                  const itemMinStock = item.min_stock !== undefined && item.min_stock !== null ? Number(item.min_stock) : null;
                   return (
                     <tr key={item.id}>
                       <td>
@@ -1276,7 +1429,7 @@ export const Inventory = () => {
                                 </svg>
                                 0 (Out of stock)
                               </span>
-                            ) : Number(item.stock_quantity) <= itemMinStock ? (
+                            ) : itemMinStock !== null && Number(item.stock_quantity) <= itemMinStock ? (
                               <span
                                 className="badge"
                                 style={{
@@ -3025,9 +3178,8 @@ export const Inventory = () => {
                         className="form-input"
                         value={itemMinStock}
                         onChange={(e) => setItemMinStock(e.target.value)}
-                        placeholder="e.g. 5"
+                        placeholder="e.g. 5 (leave empty to disable)"
                         style={{ fontSize: '1.0625rem', padding: '0.65rem 1rem', paddingRight: '4.5rem', fontWeight: 600 }}
-                        required
                       />
                       <span style={{ position: 'absolute', right: '1rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)', fontWeight: 600, fontSize: '0.875rem' }}>
                         Units

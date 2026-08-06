@@ -47,8 +47,8 @@ router.post('/', async (req, res) => {
 
     const cost = cost_per_unit !== undefined ? Number(cost_per_unit) : 0;
     const stockQty = stock_quantity !== undefined ? Number(stock_quantity) : 0;
-    const minStk = min_stock !== undefined ? Number(min_stock) : 5;
-    const expAlert = expiry_alert_days !== undefined ? Number(expiry_alert_days) : 7;
+    const minStk = min_stock !== undefined && min_stock !== null ? Number(min_stock) : null;
+    const expAlert = expiry_alert_days !== undefined && expiry_alert_days !== null ? Number(expiry_alert_days) : null;
     const itemType = type || 'RAW_MATERIAL';
     const expDate = expiry_date ? expiry_date : null;
     const itemCode = code?.trim() || null;
@@ -139,13 +139,13 @@ router.patch('/:id', async (req, res) => {
 
     if (min_stock !== undefined) {
       updates.push(`min_stock = $${paramCount}`);
-      values.push(Number(min_stock));
+      values.push(min_stock === null ? null : Number(min_stock));
       paramCount++;
     }
 
     if (expiry_alert_days !== undefined) {
       updates.push(`expiry_alert_days = $${paramCount}`);
-      values.push(Number(expiry_alert_days));
+      values.push(expiry_alert_days === null ? null : Number(expiry_alert_days));
       paramCount++;
     }
 

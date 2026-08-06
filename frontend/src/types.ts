@@ -82,6 +82,8 @@ export interface MaterialRequest {
   fulfilled_by_username?: string;
   status: string;
   notes?: string;
+  order_id?: number;
+  order_number?: string;
   items?: MaterialRequestItem[];
   created_at: string;
   updated_at: string;
@@ -89,6 +91,7 @@ export interface MaterialRequest {
 
 export interface CreateMaterialRequestDTO {
   notes?: string;
+  order_id?: number;
   items: {
     ingredient_id: number;
     quantity: number;

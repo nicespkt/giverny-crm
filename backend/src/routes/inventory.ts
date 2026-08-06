@@ -220,8 +220,8 @@ router.post('/packages', authorize(Permission.INVENTORY), async (req, res) => {
 
     const cost = cost_per_unit !== undefined ? Number(cost_per_unit) : 0;
     const qty = stock_quantity !== undefined ? Number(stock_quantity) : 0;
-    const minStk = min_stock !== undefined ? Number(min_stock) : 5;
-    const expAlert = expiry_alert_days !== undefined ? Number(expiry_alert_days) : 7;
+    const minStk = min_stock !== undefined && min_stock !== null ? Number(min_stock) : null;
+    const expAlert = expiry_alert_days !== undefined && expiry_alert_days !== null ? Number(expiry_alert_days) : null;
     const expDate = expiry_date ? expiry_date : null;
     const itemCode = code?.trim() || null;
 
@@ -291,13 +291,13 @@ router.put('/packages/:id', authorize(Permission.INVENTORY), async (req, res) =>
 
     if (min_stock !== undefined) {
       updates.push(`min_stock = $${paramCount}`);
-      values.push(Number(min_stock));
+      values.push(min_stock === null ? null : Number(min_stock));
       paramCount++;
     }
 
     if (expiry_alert_days !== undefined) {
       updates.push(`expiry_alert_days = $${paramCount}`);
-      values.push(Number(expiry_alert_days));
+      values.push(expiry_alert_days === null ? null : Number(expiry_alert_days));
       paramCount++;
     }
 
@@ -364,7 +364,7 @@ router.delete('/packages/:id', authorize(Permission.INVENTORY), async (req, res)
 router.post('/request', authorize(Permission.INVENTORY_REQUEST), async (req: AuthRequest, res) => {
   const client = await pool.connect();
   try {
-    const { notes, items } = req.body;
+    const { notes, items, order_id } = req.body;
     const userId = req.user!.userId;
 
     if (!items || !Array.isArray(items) || items.length === 0) {
@@ -374,8 +374,8 @@ router.post('/request', authorize(Permission.INVENTORY_REQUEST), async (req: Aut
     await client.query('BEGIN');
 
     const requestRes = await client.query(
-      'INSERT INTO material_requests (user_id, notes) VALUES ($1, $2) RETURNING id',
-      [userId, notes || null]
+      'INSERT INTO material_requests (user_id, notes, order_id) VALUES ($1, $2, $3) RETURNING id',
+      [userId, notes || null, order_id || null]
     );
     const requestId = requestRes.rows[0].id;
 
@@ -398,16 +398,18 @@ router.post('/request', authorize(Permission.INVENTORY_REQUEST), async (req: Aut
 });
 
 // Get request queue (pending & completed)
-router.get('/request', authorize(Permission.INVENTORY_ISSUANCE, Permission.DASHBOARD), async (req, res) => {
+router.get('/request', authorize(Permission.INVENTORY_ISSUANCE, Permission.DASHBOARD, Permission.INVENTORY_REQUEST), async (req, res) => {
   try {
     const result = await pool.query(`
       SELECT 
         mr.*, 
         u1.username as requested_by_username,
-        u2.username as fulfilled_by_username
+        u2.username as fulfilled_by_username,
+        o.order_number
       FROM material_requests mr
       LEFT JOIN users u1 ON mr.user_id = u1.id
       LEFT JOIN users u2 ON mr.fulfilled_by = u2.id
+      LEFT JOIN orders o ON mr.order_id = o.id
       ORDER BY 
         CASE mr.status
           WHEN 'PENDING' THEN 1
