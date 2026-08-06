@@ -46,6 +46,73 @@ export const initDatabase = async () => {
       console.log('Migration complete');
     }
 
+    // Migration: Check if 'type' column exists in 'ingredients' table
+    const checkTypeCol = await client.query(`
+      SELECT column_name 
+      FROM information_schema.columns 
+      WHERE table_name='ingredients' AND column_name='type'
+    `);
+    
+    if (checkTypeCol.rows.length === 0) {
+      console.log('Migrating type column to ingredients...');
+      await client.query(`ALTER TABLE ingredients ADD COLUMN type VARCHAR(50) DEFAULT 'RAW_MATERIAL'`);
+      console.log('Migration complete: type column added');
+    }
+
+    // Migration: Check if 'expiry_date' column exists in 'ingredients' table
+    const checkIngExpiryCol = await client.query(`
+      SELECT column_name 
+      FROM information_schema.columns 
+      WHERE table_name='ingredients' AND column_name='expiry_date'
+    `);
+    
+    if (checkIngExpiryCol.rows.length === 0) {
+      console.log('Migrating expiry_date column to ingredients...');
+      await client.query(`ALTER TABLE ingredients ADD COLUMN expiry_date DATE`);
+      console.log('Migration complete: ingredients expiry_date added');
+    }
+
+    // Migration: Check if 'expiry_date' column exists in 'packages' table
+    const checkPkgExpiryCol = await client.query(`
+      SELECT column_name 
+      FROM information_schema.columns 
+      WHERE table_name='packages' AND column_name='expiry_date'
+    `);
+    
+    if (checkPkgExpiryCol.rows.length === 0) {
+      console.log('Migrating expiry_date column to packages...');
+      await client.query(`ALTER TABLE packages ADD COLUMN expiry_date DATE`);
+      console.log('Migration complete: packages expiry_date added');
+    }
+
+    // Migration: Check if 'code' column exists in 'ingredients' table
+    const checkIngCodeCol = await client.query(`
+      SELECT column_name 
+      FROM information_schema.columns 
+      WHERE table_name='ingredients' AND column_name='code'
+    `);
+    
+    if (checkIngCodeCol.rows.length === 0) {
+      console.log('Migrating code column to ingredients...');
+      await client.query(`ALTER TABLE ingredients ADD COLUMN code VARCHAR(100)`);
+      await client.query(`UPDATE ingredients SET code = 'RM-' || LPAD(id::text, 4, '0') WHERE code IS NULL`);
+      console.log('Migration complete: ingredients code added');
+    }
+
+    // Migration: Check if 'code' column exists in 'packages' table
+    const checkPkgCodeCol = await client.query(`
+      SELECT column_name 
+      FROM information_schema.columns 
+      WHERE table_name='packages' AND column_name='code'
+    `);
+    
+    if (checkPkgCodeCol.rows.length === 0) {
+      console.log('Migrating code column to packages...');
+      await client.query(`ALTER TABLE packages ADD COLUMN code VARCHAR(100)`);
+      await client.query(`UPDATE packages SET code = 'PK-' || LPAD(id::text, 4, '0') WHERE code IS NULL`);
+      console.log('Migration complete: packages code added');
+    }
+
     await client.query(`
       CREATE TABLE IF NOT EXISTS users (
         id SERIAL PRIMARY KEY,
@@ -59,10 +126,13 @@ export const initDatabase = async () => {
 
       CREATE TABLE IF NOT EXISTS ingredients (
         id SERIAL PRIMARY KEY,
+        code VARCHAR(100),
         name VARCHAR(255) UNIQUE NOT NULL,
         unit VARCHAR(50) NOT NULL,
         cost_per_unit NUMERIC(10, 2) DEFAULT 0,
         stock_quantity NUMERIC(10, 2) DEFAULT 0,
+        type VARCHAR(50) DEFAULT 'RAW_MATERIAL',
+        expiry_date DATE,
         description TEXT,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -142,7 +212,57 @@ export const initDatabase = async () => {
         quantity NUMERIC(10, 2) NOT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
+
+      CREATE TABLE IF NOT EXISTS packages (
+        id SERIAL PRIMARY KEY,
+        code VARCHAR(100),
+        name VARCHAR(255) UNIQUE NOT NULL,
+        unit VARCHAR(50) NOT NULL,
+        cost_per_unit NUMERIC(10, 2) DEFAULT 0,
+        stock_quantity NUMERIC(10, 2) DEFAULT 0,
+        expiry_date DATE,
+        description TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS inventory_categories (
+        id SERIAL PRIMARY KEY,
+        key VARCHAR(100) UNIQUE NOT NULL,
+        label VARCHAR(255) NOT NULL,
+        prefix_code VARCHAR(50) NOT NULL DEFAULT 'ITEM',
+        description TEXT,
+        is_system BOOLEAN DEFAULT FALSE,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
     `);
+
+    // Seed default categories
+    await client.query(`
+      INSERT INTO inventory_categories (key, label, prefix_code, is_system, description) VALUES
+      ('RAW_MATERIAL', 'Raw Materials', 'RM', TRUE, 'Ingredients and raw materials for production'),
+      ('PACKAGE', 'Packaging', 'PK', TRUE, 'Boxes, containers, and packaging supplies')
+      ON CONFLICT (key) DO UPDATE SET 
+        label = EXCLUDED.label,
+        prefix_code = EXCLUDED.prefix_code,
+        is_system = EXCLUDED.is_system;
+    `);
+
+    // Migration: Move PACKAGE items from ingredients to packages table
+    const checkPackageMigration = await client.query(`
+      SELECT COUNT(*) FROM ingredients WHERE type = 'PACKAGE'
+    `);
+    if (parseInt(checkPackageMigration.rows[0].count) > 0) {
+      console.log('Migrating PACKAGE items from ingredients to packages table...');
+      await client.query(`
+        INSERT INTO packages (name, unit, cost_per_unit, stock_quantity, description)
+        SELECT name, unit, cost_per_unit, stock_quantity, description
+        FROM ingredients WHERE type = 'PACKAGE'
+        ON CONFLICT (name) DO NOTHING
+      `);
+      await client.query(`DELETE FROM ingredients WHERE type = 'PACKAGE'`);
+      console.log('Migration complete: PACKAGE items moved to packages table');
+    }
 
     // Sync admin password with environment variable on startup
     const adminUsername = process.env.ADMIN_USERNAME;
@@ -179,21 +299,33 @@ export const initDatabase = async () => {
       console.log(`Admin password synced with .env ADMIN_PASSWORD`);
     }
 
-    // Seed default ingredients if table is empty
+    // Seed default ingredients (RAW_MATERIAL only) if table is empty
     const ingCount = await client.query('SELECT COUNT(*) FROM ingredients');
     if (parseInt(ingCount.rows[0].count) === 0) {
       await client.query(`
-        INSERT INTO ingredients (name, unit, cost_per_unit, description) VALUES
-        ('แป้งเค้กสาลี', 'กรัม', 0.05, 'แป้งเค้กเนื้อละเอียดพิเศษ'),
-        ('เนยสดแท้ (จืด)', 'กรัม', 0.35, 'เนยสดอุณหภูมิห้อง'),
-        ('น้ำตาลทรายขาว', 'กรัม', 0.03, 'น้ำตาลทรายบริสุทธิ์'),
-        ('ไข่ไก่ (เบอร์ 2)', 'ฟอง', 4.50, 'ไข่ไก่สดคัดพิเศษ'),
-        ('ผงโกโก้พรีเมียม', 'กรัม', 0.40, 'ผงโกโก้เข้มข้น 100%'),
-        ('ดาร์กช็อกโกแลต 70%', 'กรัม', 0.65, 'ช็อกโกแลตคูเวอร์เจอร์'),
-        ('นมสดพาสเจอร์ไรส์', 'มิลลิลิตร', 0.04, 'นมโคสดแท้ 100%'),
-        ('กลิ่นวานิลลาแท้', 'ช้อนชา', 2.00, 'สารสกัดวานิลลาธรรมชาติ')
+        INSERT INTO ingredients (name, unit, cost_per_unit, type, description) VALUES
+        ('แป้งเค้กสาลี', 'กรัม', 0.05, 'RAW_MATERIAL', 'แป้งเค้กเนื้อละเอียดพิเศษ'),
+        ('เนยสดแท้ (จืด)', 'กรัม', 0.35, 'RAW_MATERIAL', 'เนยสดอุณหภูมิห้อง'),
+        ('น้ำตาลทรายขาว', 'กรัม', 0.03, 'RAW_MATERIAL', 'น้ำตาลทรายบริสุทธิ์'),
+        ('ไข่ไก่ (เบอร์ 2)', 'ฟอง', 4.50, 'RAW_MATERIAL', 'ไข่ไก่สดคัดพิเศษ'),
+        ('ผงโกโก้พรีเมียม', 'กรัม', 0.40, 'RAW_MATERIAL', 'ผงโกโก้เข้มข้น 100%'),
+        ('ดาร์กช็อกโกแลต 70%', 'กรัม', 0.65, 'RAW_MATERIAL', 'ช็อกโกแลตคูเวอร์เจอร์'),
+        ('นมสดพาสเจอร์ไรส์', 'มิลลิลิตร', 0.04, 'RAW_MATERIAL', 'นมโคสดแท้ 100%'),
+        ('กลิ่นวานิลลาแท้', 'ช้อนชา', 2.00, 'RAW_MATERIAL', 'สารสกัดวานิลลาธรรมชาติ')
       `);
-      console.log('Default ingredients seeded');
+      console.log('Default ingredients seeded (เฉพาะวัตถุดิบ)');
+    }
+
+    // Seed default packages if table is empty
+    const pkgCount = await client.query('SELECT COUNT(*) FROM packages');
+    if (parseInt(pkgCount.rows[0].count) === 0) {
+      await client.query(`
+        INSERT INTO packages (name, unit, cost_per_unit, description) VALUES
+        ('กล่องเค้ก 1 ปอนด์', 'ใบ', 15.00, 'กล่องกระดาษแข็งสำหรับเค้ก 1 ปอนด์'),
+        ('ถุงกระดาษคราฟท์', 'ใบ', 5.00, 'ถุงกระดาษสีน้ำตาลสำหรับใส่ขนม'),
+        ('กล่องคุกกี้ใส', 'ใบ', 12.00, 'กล่องพลาสติกใสพร้อมฝาปิด')
+      `);
+      console.log('Default packages seeded');
     }
 
     // Seed default menu if table is empty

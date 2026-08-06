@@ -53,27 +53,89 @@ export interface UpdateUserRequest {
   reset_to_default?: boolean;
 }
 
+export interface InventoryCategory {
+  id: number;
+  key: string;
+  label: string;
+  prefix_code: string;
+  description?: string;
+  is_system: boolean;
+  created_at: Date;
+}
+
+export interface CreateInventoryCategoryRequest {
+  key?: string;
+  label: string;
+  prefix_code?: string;
+  description?: string;
+}
+
 export interface Ingredient {
   id: number;
+  code?: string;
   name: string;
   unit: string;
   cost_per_unit: number;
+  stock_quantity: number;
+  type: string;
+  expiry_date?: string | Date;
   description?: string;
   created_at: Date;
   updated_at: Date;
 }
 
 export interface CreateIngredientRequest {
+  code?: string;
   name: string;
   unit: string;
   cost_per_unit?: number;
+  stock_quantity?: number;
+  type?: string;
+  expiry_date?: string | Date;
   description?: string;
 }
 
 export interface UpdateIngredientRequest {
+  code?: string;
   name?: string;
   unit?: string;
   cost_per_unit?: number;
+  stock_quantity?: number;
+  type?: string;
+  expiry_date?: string | Date | null;
+  description?: string;
+}
+
+export interface Package {
+  id: number;
+  code?: string;
+  name: string;
+  unit: string;
+  cost_per_unit: number;
+  stock_quantity: number;
+  expiry_date?: string | Date;
+  description?: string;
+  created_at: Date;
+  updated_at: Date;
+}
+
+export interface CreatePackageRequest {
+  code?: string;
+  name: string;
+  unit: string;
+  cost_per_unit?: number;
+  stock_quantity?: number;
+  expiry_date?: string | Date;
+  description?: string;
+}
+
+export interface UpdatePackageRequest {
+  code?: string;
+  name?: string;
+  unit?: string;
+  cost_per_unit?: number;
+  stock_quantity?: number;
+  expiry_date?: string | Date | null;
   description?: string;
 }
 

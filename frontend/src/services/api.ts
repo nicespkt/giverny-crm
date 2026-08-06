@@ -6,6 +6,9 @@ import type {
   Ingredient,
   CreateIngredientDTO,
   UpdateIngredientDTO,
+  PackageItem,
+  CreatePackageDTO,
+  UpdatePackageDTO,
   MenuItem,
   CreateMenuDTO,
   UpdateMenuDTO,
@@ -13,7 +16,9 @@ import type {
   CreateOrderDTO,
   ProductionQueueItem,
   MaterialRequest,
-  CreateMaterialRequestDTO
+  CreateMaterialRequestDTO,
+  InventoryCategory,
+  CreateInventoryCategoryDTO
 } from '../types';
 
 const API_BASE = '/api';
@@ -125,6 +130,37 @@ export const inventoryAPI = {
   updateStock: (id: number, stock_quantity: number) =>
     api.put<Ingredient>(`/inventory/stock/${id}`, { stock_quantity }),
 
+  // Categories
+  getCategories: () =>
+    api.get<InventoryCategory[]>('/inventory/categories'),
+
+  createCategory: (data: CreateInventoryCategoryDTO) =>
+    api.post<InventoryCategory>('/inventory/categories', data),
+
+  deleteCategory: (id: number) =>
+    api.delete(`/inventory/categories/${id}`),
+
+  // Packages
+  getPackages: () =>
+    api.get<PackageItem[]>('/inventory/packages'),
+
+  createPackage: (data: CreatePackageDTO) =>
+    api.post<PackageItem>('/inventory/packages', data),
+
+  updatePackage: (id: number, data: UpdatePackageDTO) =>
+    api.put<PackageItem>(`/inventory/packages/${id}`, data),
+
+  updatePackageStock: (id: number, stock_quantity: number) =>
+    api.put<PackageItem>(`/inventory/packages/${id}`, { stock_quantity }),
+
+  deletePackage: (id: number) =>
+    api.delete(`/inventory/packages/${id}`),
+
+  // Restock (Add quantity to existing stock and optionally update expiry date)
+  restock: (data: { type: string; id: number; add_quantity: number; expiry_date?: string }) =>
+    api.post('/inventory/restock', data),
+
+  // Material Requests
   createRequest: (data: CreateMaterialRequestDTO) =>
     api.post<{ id: number }>('/inventory/request', data),
 
@@ -136,4 +172,3 @@ export const inventoryAPI = {
 };
 
 export default api;
-

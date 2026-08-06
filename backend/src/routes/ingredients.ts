@@ -5,14 +5,14 @@ import { authenticate, authorize } from '../middleware/auth';
 
 const router = Router();
 
-// All ingredient management routes require MENU_MANAGEMENT permission
-router.use(authenticate, authorize(Permission.MENU_MANAGEMENT));
+// All ingredient management routes require MENU_MANAGEMENT or INVENTORY permission
+router.use(authenticate, authorize(Permission.MENU_MANAGEMENT, Permission.INVENTORY));
 
 // Get all ingredients
 router.get('/', async (req, res) => {
   try {
     const result = await pool.query(
-      'SELECT id, name, unit, cost_per_unit, description, created_at, updated_at FROM ingredients ORDER BY name ASC'
+      'SELECT id, code, name, unit, cost_per_unit, stock_quantity, type, expiry_date, description, created_at, updated_at FROM ingredients ORDER BY name ASC'
     );
     res.json(result.rows);
   } catch (error) {
@@ -39,22 +39,38 @@ router.get('/:id', async (req, res) => {
 // Create ingredient
 router.post('/', async (req, res) => {
   try {
-    const { name, unit, cost_per_unit, description }: CreateIngredientRequest = req.body;
+    const { code, name, unit, cost_per_unit, stock_quantity, type, expiry_date, description }: CreateIngredientRequest = req.body;
 
     if (!name || !unit) {
       return res.status(400).json({ error: 'Name and unit are required' });
     }
 
     const cost = cost_per_unit !== undefined ? Number(cost_per_unit) : 0;
+    const stockQty = stock_quantity !== undefined ? Number(stock_quantity) : 0;
+    const itemType = type || 'RAW_MATERIAL';
+    const expDate = expiry_date ? expiry_date : null;
+    const itemCode = code?.trim() || null;
 
     const result = await pool.query(
-      `INSERT INTO ingredients (name, unit, cost_per_unit, description)
-       VALUES ($1, $2, $3, $4)
-       RETURNING id, name, unit, cost_per_unit, description, created_at, updated_at`,
-      [name.trim(), unit.trim(), cost, description?.trim() || null]
+      `INSERT INTO ingredients (code, name, unit, cost_per_unit, stock_quantity, type, expiry_date, description)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       RETURNING id, code, name, unit, cost_per_unit, stock_quantity, type, expiry_date, description, created_at, updated_at`,
+      [itemCode, name.trim(), unit.trim(), cost, stockQty, itemType, expDate, description?.trim() || null]
     );
 
-    res.status(201).json(result.rows[0]);
+    const inserted = result.rows[0];
+    if (!inserted.code) {
+      let prefix = 'RM';
+      const catRes = await pool.query('SELECT prefix_code FROM inventory_categories WHERE key = $1', [itemType]);
+      if (catRes.rows.length > 0 && catRes.rows[0].prefix_code) {
+        prefix = catRes.rows[0].prefix_code;
+      }
+      const defaultCode = `${prefix}-${String(inserted.id).padStart(4, '0')}`;
+      await pool.query('UPDATE ingredients SET code = $1 WHERE id = $2', [defaultCode, inserted.id]);
+      inserted.code = defaultCode;
+    }
+
+    res.status(201).json(inserted);
   } catch (error: any) {
     if (error.code === '23505') {
       return res.status(409).json({ error: 'ชื่อวัตถุดิบนี้มีอยู่ในระบบแล้ว' });
@@ -68,15 +84,30 @@ router.post('/', async (req, res) => {
 router.patch('/:id', async (req, res) => {
   try {
     const id = parseInt(req.params.id);
-    const { name, unit, cost_per_unit, description }: UpdateIngredientRequest = req.body;
+    const { code, name, unit, cost_per_unit, stock_quantity, type, expiry_date, description }: UpdateIngredientRequest = req.body;
 
-    if (!name && !unit && cost_per_unit === undefined && description === undefined) {
+    if (
+      code === undefined &&
+      name === undefined &&
+      unit === undefined &&
+      cost_per_unit === undefined &&
+      stock_quantity === undefined &&
+      type === undefined &&
+      expiry_date === undefined &&
+      description === undefined
+    ) {
       return res.status(400).json({ error: 'At least one field is required to update' });
     }
 
     const updates: string[] = [];
     const values: any[] = [];
     let paramCount = 1;
+
+    if (code !== undefined) {
+      updates.push(`code = $${paramCount}`);
+      values.push(code.trim() || null);
+      paramCount++;
+    }
 
     if (name !== undefined) {
       updates.push(`name = $${paramCount}`);
@@ -96,9 +127,27 @@ router.patch('/:id', async (req, res) => {
       paramCount++;
     }
 
+    if (stock_quantity !== undefined) {
+      updates.push(`stock_quantity = $${paramCount}`);
+      values.push(Number(stock_quantity));
+      paramCount++;
+    }
+
     if (description !== undefined) {
       updates.push(`description = $${paramCount}`);
       values.push(description.trim());
+      paramCount++;
+    }
+
+    if (type !== undefined) {
+      updates.push(`type = $${paramCount}`);
+      values.push(type);
+      paramCount++;
+    }
+
+    if (expiry_date !== undefined) {
+      updates.push(`expiry_date = $${paramCount}`);
+      values.push(expiry_date || null);
       paramCount++;
     }
 
@@ -109,7 +158,7 @@ router.patch('/:id', async (req, res) => {
       UPDATE ingredients
       SET ${updates.join(', ')}
       WHERE id = $${paramCount}
-      RETURNING id, name, unit, cost_per_unit, description, created_at, updated_at
+      RETURNING id, code, name, unit, cost_per_unit, stock_quantity, type, expiry_date, description, created_at, updated_at
     `;
 
     const result = await pool.query(query, values);

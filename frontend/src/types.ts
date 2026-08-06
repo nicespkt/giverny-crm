@@ -33,12 +33,31 @@ export interface AuthContextType {
   isLoading: boolean;
 }
 
+export interface InventoryCategory {
+  id: number;
+  key: string;
+  label: string;
+  prefix_code: string;
+  description?: string;
+  is_system: boolean;
+  created_at: string;
+}
+
+export interface CreateInventoryCategoryDTO {
+  label: string;
+  prefix_code?: string;
+  description?: string;
+}
+
 export interface Ingredient {
   id: number;
+  code?: string;
   name: string;
   unit: string;
   cost_per_unit: number;
   stock_quantity: number;
+  type: string;
+  expiry_date?: string;
   description?: string;
   created_at: string;
   updated_at: string;
@@ -75,16 +94,57 @@ export interface CreateMaterialRequestDTO {
 }
 
 export interface CreateIngredientDTO {
+  code?: string;
   name: string;
   unit: string;
   cost_per_unit?: number;
+  stock_quantity?: number;
+  type?: string;
+  expiry_date?: string;
   description?: string;
 }
 
 export interface UpdateIngredientDTO {
+  code?: string;
   name?: string;
   unit?: string;
   cost_per_unit?: number;
+  stock_quantity?: number;
+  type?: string;
+  expiry_date?: string;
+  description?: string;
+}
+
+export interface PackageItem {
+  id: number;
+  code?: string;
+  name: string;
+  unit: string;
+  cost_per_unit: number;
+  stock_quantity: number;
+  expiry_date?: string;
+  description?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreatePackageDTO {
+  code?: string;
+  name: string;
+  unit: string;
+  cost_per_unit?: number;
+  stock_quantity?: number;
+  expiry_date?: string;
+  description?: string;
+}
+
+export interface UpdatePackageDTO {
+  code?: string;
+  name?: string;
+  unit?: string;
+  cost_per_unit?: number;
+  stock_quantity?: number;
+  expiry_date?: string;
   description?: string;
 }
 

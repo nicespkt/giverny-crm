@@ -16,6 +16,7 @@ export const Recipe = () => {
     name: '',
     unit: 'กรัม',
     cost_per_unit: 0,
+    type: 'RAW_MATERIAL',
     description: '',
   });
 
@@ -98,6 +99,7 @@ export const Recipe = () => {
         name: ing.name,
         unit: ing.unit,
         cost_per_unit: 0,
+        type: ing.type || 'RAW_MATERIAL',
         description: ing.description || '',
       });
     } else {
@@ -106,6 +108,7 @@ export const Recipe = () => {
         name: '',
         unit: 'กรัม',
         cost_per_unit: 0,
+        type: 'RAW_MATERIAL',
         description: '',
       });
     }
@@ -189,7 +192,12 @@ export const Recipe = () => {
       setError('กรุณาเพิ่มวัตถุดิบในคลังก่อนสร้างสูตรเมนู');
       return;
     }
-    const defaultIng = ingredients[0];
+    const rawMaterials = ingredients.filter(i => i.type === 'RAW_MATERIAL');
+    if (rawMaterials.length === 0) {
+      setError('ไม่มีวัตถุดิบ (RAW_MATERIAL) ในคลัง กรุณาเพิ่มวัตถุดิบก่อน');
+      return;
+    }
+    const defaultIng = rawMaterials[0];
     setMenuForm(prev => ({
       ...prev,
       ingredients: [
@@ -610,6 +618,7 @@ export const Recipe = () => {
                     <tr>
                       <th style={{ width: '60px' }}>#</th>
                       <th>ชื่อวัตถุดิบ</th>
+                      <th>ประเภท</th>
                       <th>หน่วยนับ</th>
                       <th>คำอธิบาย / รายละเอียด</th>
                       <th style={{ textAlign: 'right', width: '120px' }}>จัดการ</th>
@@ -620,6 +629,11 @@ export const Recipe = () => {
                       <tr key={ing.id}>
                         <td style={{ color: 'var(--text-tertiary)', fontSize: '0.8125rem' }}>{idx + 1}</td>
                         <td style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{ing.name}</td>
+                        <td>
+                          <span className={`badge ${ing.type === 'PACKAGE' ? 'badge-warning' : 'badge-success'}`} style={{ fontSize: '0.75rem' }}>
+                            {ing.type === 'PACKAGE' ? 'บรรจุภัณฑ์' : 'วัตถุดิบ'}
+                          </span>
+                        </td>
                         <td>
                           <span className="badge badge-secondary">{ing.unit}</span>
                         </td>
@@ -735,6 +749,18 @@ export const Recipe = () => {
                     value={ingForm.description}
                     onChange={e => setIngForm({ ...ingForm, description: e.target.value })}
                   />
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">ประเภท <span style={{ color: 'var(--danger)' }}>*</span></label>
+                  <select
+                    className="form-select"
+                    value={ingForm.type || 'RAW_MATERIAL'}
+                    onChange={e => setIngForm({ ...ingForm, type: e.target.value as 'RAW_MATERIAL' | 'PACKAGE' })}
+                  >
+                    <option value="RAW_MATERIAL">วัตถุดิบ</option>
+                    <option value="PACKAGE">บรรจุภัณฑ์ / แพ็คเกจ</option>
+                  </select>
                 </div>
               </div>
 
@@ -907,7 +933,7 @@ export const Recipe = () => {
                               value={row.ingredient_id}
                               onChange={e => handleUpdateIngredientRow(idx, 'ingredient_id', e.target.value)}
                             >
-                              {ingredients.map(ing => (
+                              {ingredients.filter(ing => ing.type === 'RAW_MATERIAL').map(ing => (
                                 <option key={ing.id} value={ing.id}>
                                   {ing.name} ({ing.unit})
                                 </option>
