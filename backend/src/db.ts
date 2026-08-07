@@ -73,16 +73,24 @@ export const initDatabase = async () => {
     }
 
     // Migration: Check if 'expiry_date' column exists in 'packages' table
-    const checkPkgExpiryCol = await client.query(`
-      SELECT column_name 
-      FROM information_schema.columns 
-      WHERE table_name='packages' AND column_name='expiry_date'
+    const checkPkgTable = await client.query(`
+      SELECT table_name 
+      FROM information_schema.tables 
+      WHERE table_name='packages'
     `);
     
-    if (checkPkgExpiryCol.rows.length === 0) {
-      console.log('Migrating expiry_date column to packages...');
-      await client.query(`ALTER TABLE packages ADD COLUMN expiry_date DATE`);
-      console.log('Migration complete: packages expiry_date added');
+    if (checkPkgTable.rows.length > 0) {
+      const checkPkgExpiryCol = await client.query(`
+        SELECT column_name 
+        FROM information_schema.columns 
+        WHERE table_name='packages' AND column_name='expiry_date'
+      `);
+      
+      if (checkPkgExpiryCol.rows.length === 0) {
+        console.log('Migrating expiry_date column to packages...');
+        await client.query(`ALTER TABLE packages ADD COLUMN expiry_date DATE`);
+        console.log('Migration complete: packages expiry_date added');
+      }
     }
 
     // Migration: Check if 'code' column exists in 'ingredients' table
@@ -100,17 +108,19 @@ export const initDatabase = async () => {
     }
 
     // Migration: Check if 'code' column exists in 'packages' table
-    const checkPkgCodeCol = await client.query(`
-      SELECT column_name 
-      FROM information_schema.columns 
-      WHERE table_name='packages' AND column_name='code'
-    `);
-    
-    if (checkPkgCodeCol.rows.length === 0) {
-      console.log('Migrating code column to packages...');
-      await client.query(`ALTER TABLE packages ADD COLUMN code VARCHAR(100)`);
-      await client.query(`UPDATE packages SET code = 'PK-' || LPAD(id::text, 4, '0') WHERE code IS NULL`);
-      console.log('Migration complete: packages code added');
+    if (checkPkgTable.rows.length > 0) {
+      const checkPkgCodeCol = await client.query(`
+        SELECT column_name 
+        FROM information_schema.columns 
+        WHERE table_name='packages' AND column_name='code'
+      `);
+      
+      if (checkPkgCodeCol.rows.length === 0) {
+        console.log('Migrating code column to packages...');
+        await client.query(`ALTER TABLE packages ADD COLUMN code VARCHAR(100)`);
+        await client.query(`UPDATE packages SET code = 'PK-' || LPAD(id::text, 4, '0') WHERE code IS NULL`);
+        console.log('Migration complete: packages code added');
+      }
     }
 
     // Migration: Check if 'min_stock' and 'expiry_alert_days' exist in 'ingredients'
@@ -133,22 +143,24 @@ export const initDatabase = async () => {
     }
 
     // Migration: Check if 'min_stock' and 'expiry_alert_days' exist in 'packages'
-    const checkPkgMinStock = await client.query(`
-      SELECT column_name FROM information_schema.columns 
-      WHERE table_name='packages' AND column_name='min_stock'
-    `);
-    if (checkPkgMinStock.rows.length === 0) {
-      console.log('Migrating min_stock to packages...');
-      await client.query(`ALTER TABLE packages ADD COLUMN min_stock NUMERIC(10, 2) DEFAULT 5`);
-    }
+    if (checkPkgTable.rows.length > 0) {
+      const checkPkgMinStock = await client.query(`
+        SELECT column_name FROM information_schema.columns 
+        WHERE table_name='packages' AND column_name='min_stock'
+      `);
+      if (checkPkgMinStock.rows.length === 0) {
+        console.log('Migrating min_stock to packages...');
+        await client.query(`ALTER TABLE packages ADD COLUMN min_stock NUMERIC(10, 2) DEFAULT 5`);
+      }
 
-    const checkPkgAlertDays = await client.query(`
-      SELECT column_name FROM information_schema.columns 
-      WHERE table_name='packages' AND column_name='expiry_alert_days'
-    `);
-    if (checkPkgAlertDays.rows.length === 0) {
-      console.log('Migrating expiry_alert_days to packages...');
-      await client.query(`ALTER TABLE packages ADD COLUMN expiry_alert_days INTEGER DEFAULT 7`);
+      const checkPkgAlertDays = await client.query(`
+        SELECT column_name FROM information_schema.columns 
+        WHERE table_name='packages' AND column_name='expiry_alert_days'
+      `);
+      if (checkPkgAlertDays.rows.length === 0) {
+        console.log('Migrating expiry_alert_days to packages...');
+        await client.query(`ALTER TABLE packages ADD COLUMN expiry_alert_days INTEGER DEFAULT 7`);
+      }
     }
 
     await client.query(`
@@ -317,6 +329,68 @@ export const initDatabase = async () => {
     await client.query(`
       ALTER TABLE order_items 
       ADD COLUMN IF NOT EXISTS notes TEXT;
+    `);
+
+    // Add item_code to material_request_items (to support packages, not just ingredients)
+    await client.query(`
+      ALTER TABLE material_request_items
+      ADD COLUMN IF NOT EXISTS item_code VARCHAR(100);
+    `);
+
+    // Drop NOT NULL on ingredient_id so packages (which don't live in ingredients table) can be stored
+    await client.query(`
+      ALTER TABLE material_request_items
+      ALTER COLUMN ingredient_id DROP NOT NULL;
+    `);
+
+    // Backfill item_code from ingredients for existing rows that have ingredient_id but no item_code
+    await client.query(`
+      UPDATE material_request_items mri
+      SET item_code = i.code
+      FROM ingredients i
+      WHERE mri.ingredient_id = i.id
+        AND mri.item_code IS NULL
+        AND i.code IS NOT NULL;
+    `);
+
+    // Backfill any missing codes for packages
+    await client.query(`
+      UPDATE packages
+      SET code = 'PK-' || LPAD(id::text, 4, '0')
+      WHERE code IS NULL OR code = '';
+    `);
+
+    // Backfill any missing codes for ingredients
+    await client.query(`
+      UPDATE ingredients
+      SET code = 'RM-' || LPAD(id::text, 4, '0')
+      WHERE code IS NULL OR code = '';
+    `);
+
+    // Reset any negative stock values to 0 (safety guard)
+    await client.query(`UPDATE ingredients SET stock_quantity = 0 WHERE stock_quantity < 0`);
+    await client.query(`UPDATE packages SET stock_quantity = 0 WHERE stock_quantity < 0`);
+
+    // Add CHECK constraints to prevent stock from going negative in future (safe to run repeatedly)
+    await client.query(`
+      DO $$ BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM information_schema.check_constraints 
+          WHERE constraint_name = 'ingredients_stock_non_negative'
+        ) THEN
+          ALTER TABLE ingredients ADD CONSTRAINT ingredients_stock_non_negative CHECK (stock_quantity >= 0);
+        END IF;
+      END $$;
+    `);
+    await client.query(`
+      DO $$ BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM information_schema.check_constraints 
+          WHERE constraint_name = 'packages_stock_non_negative'
+        ) THEN
+          ALTER TABLE packages ADD CONSTRAINT packages_stock_non_negative CHECK (stock_quantity >= 0);
+        END IF;
+      END $$;
     `);
 
     // Sync admin password with environment variable on startup

@@ -799,9 +799,9 @@ export const Inventory = () => {
       const diffDays = Math.ceil((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
       // Already expired
       if (diffDays < 0) return true;
-      // Within alert threshold (or default 30 days if no threshold set)
-      const threshold = item.expiry_alert_days !== undefined && item.expiry_alert_days !== null ? Number(item.expiry_alert_days) : 30;
-      return diffDays <= threshold;
+      // Within alert threshold
+      const threshold = item.expiry_alert_days !== undefined && item.expiry_alert_days !== null ? Number(item.expiry_alert_days) : null;
+      return threshold !== null && diffDays <= threshold;
     }
 
     return true;
@@ -825,8 +825,8 @@ export const Inventory = () => {
     target.setHours(0, 0, 0, 0);
     const diffDays = Math.ceil((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
     if (diffDays < 0) return true;
-    const threshold = item.expiry_alert_days !== undefined && item.expiry_alert_days !== null ? Number(item.expiry_alert_days) : 30;
-    return diffDays <= threshold;
+    const threshold = item.expiry_alert_days !== undefined && item.expiry_alert_days !== null ? Number(item.expiry_alert_days) : null;
+    return threshold !== null && diffDays <= threshold;
   }).length;
 
   // Pagination Calculations

@@ -167,6 +167,10 @@ export const inventoryAPI = {
   getRequests: () =>
     api.get<MaterialRequest[]>('/inventory/request'),
 
+  cancelRequest: (id: number) =>
+    api.post(`/inventory/request/${id}/cancel`),
+  acceptRequest: (id: number) =>
+    api.post(`/inventory/request/${id}/accept`),
   fulfillRequest: (id: number) =>
     api.post<{ success: boolean }>(`/inventory/request/${id}/fulfill`),
 };

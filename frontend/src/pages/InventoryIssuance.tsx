@@ -7,6 +7,9 @@ export const InventoryIssuance = () => {
   const [requests, setRequests] = useState<MaterialRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [selectedRequest, setSelectedRequest] = useState<MaterialRequest | null>(null);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyItemsPerPage, setHistoryItemsPerPage] = useState(10);
 
   const fetchRequests = async () => {
     try {
@@ -26,6 +29,27 @@ export const InventoryIssuance = () => {
     const interval = setInterval(fetchRequests, 15000);
     return () => clearInterval(interval);
   }, []);
+
+  const handleAccept = async (id: number) => {
+    try {
+      await inventoryAPI.acceptRequest(id);
+      fetchRequests();
+    } catch (err: any) {
+      alert(err.response?.data?.error || 'Failed to accept request');
+    }
+  };
+
+  const handleCancel = async (id: number) => {
+    if (!window.confirm('Are you sure you want to cancel this request?')) {
+      return;
+    }
+    try {
+      await inventoryAPI.cancelRequest(id);
+      fetchRequests();
+    } catch (err: any) {
+      alert(err.response?.data?.error || 'Failed to cancel request');
+    }
+  };
 
   const handleFulfill = async (id: number) => {
     if (!window.confirm('Are you sure you want to fulfill this request? This will deduct the stock automatically.')) {
@@ -57,8 +81,19 @@ export const InventoryIssuance = () => {
     );
   }
 
-  const pendingRequests = requests.filter(r => r.status === 'PENDING');
-  const historyRequests = requests.filter(r => r.status !== 'PENDING');
+  const pendingRequests = requests
+    .filter(r => r.status === 'PENDING' || r.status === 'ACCEPTED')
+    .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+    
+  const historyRequests = requests
+    .filter(r => r.status !== 'PENDING' && r.status !== 'ACCEPTED')
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+
+  const historyTotalPages = Math.ceil(historyRequests.length / historyItemsPerPage) || 1;
+  const paginatedHistory = historyRequests.slice(
+    (historyPage - 1) * historyItemsPerPage,
+    historyPage * historyItemsPerPage
+  );
 
   return (
     <Layout>
@@ -148,17 +183,23 @@ export const InventoryIssuance = () => {
             </div>
           ) : (
             <div style={{
-              display: 'grid',
+              display: 'flex',
               gap: '1.5rem',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))'
+              overflowX: 'auto',
+              paddingBottom: '1.5rem',
+              paddingTop: '0.5rem',
+              scrollSnapType: 'x mandatory',
+              WebkitOverflowScrolling: 'touch'
             }}>
               {pendingRequests.map(req => (
                 <div key={req.id} className="card" style={{ 
+                  flex: '0 0 340px',
+                  scrollSnapAlign: 'start',
                   padding: 0, 
                   display: 'flex', 
                   flexDirection: 'column',
                   overflow: 'hidden',
-                  borderTop: '4px solid #f59e0b'
+                  borderTop: req.status === 'ACCEPTED' ? '4px solid #3b82f6' : '4px solid #f59e0b'
                 }}>
                   {/* Card Header */}
                   <div style={{ 
@@ -182,97 +223,146 @@ export const InventoryIssuance = () => {
                         })}
                       </div>
                     </div>
-                    <span style={{
-                      backgroundColor: 'rgba(245, 158, 11, 0.15)',
-                      color: '#d97706',
-                      border: '1px solid rgba(245, 158, 11, 0.3)',
-                      padding: '0.25rem 0.6rem',
-                      borderRadius: '9999px',
-                      fontSize: '0.75rem',
-                      fontWeight: 700,
-                      letterSpacing: '0.5px'
-                    }}>
-                      PENDING
-                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <span style={{
+                        backgroundColor: req.status === 'ACCEPTED' ? 'rgba(59, 130, 246, 0.15)' : 'rgba(245, 158, 11, 0.15)',
+                        color: req.status === 'ACCEPTED' ? '#3b82f6' : '#d97706',
+                        border: req.status === 'ACCEPTED' ? '1px solid rgba(59, 130, 246, 0.3)' : '1px solid rgba(245, 158, 11, 0.3)',
+                        padding: '0.25rem 0.6rem',
+                        borderRadius: '9999px',
+                        fontSize: '0.75rem',
+                        fontWeight: 700,
+                        letterSpacing: '0.5px'
+                      }}>
+                        {req.status === 'ACCEPTED' ? 'กำลังจัดเตรียม (ACCEPTED)' : 'PENDING'}
+                      </span>
+                      <button 
+                        onClick={() => handleCancel(req.id)}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          cursor: 'pointer',
+                          padding: '0.35rem',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          borderRadius: '50%',
+                          transition: 'background-color 0.2s',
+                          color: '#ef4444'
+                        }}
+                        onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(239, 68, 68, 0.1)'}
+                        onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
+                        title="Cancel Request"
+                      >
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                          <line x1="18" y1="6" x2="6" y2="18"></line>
+                          <line x1="6" y1="6" x2="18" y2="18"></line>
+                        </svg>
+                      </button>
+                    </div>
                   </div>
                   
                   {/* Card Body (Items) */}
-                  <div style={{ padding: '1.25rem', flexGrow: 1 }}>
-                    <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '0.75rem' }}>
-                      Requested Items
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', marginBottom: '1rem' }}>
-                      {req.items?.map(item => (
-                        <div key={item.id} style={{ 
-                          display: 'flex', 
-                          justifyContent: 'space-between', 
-                          alignItems: 'center',
-                          padding: '0.5rem 0.75rem',
-                          backgroundColor: 'var(--bg-secondary)',
-                          borderRadius: '0.5rem',
-                          border: '1px solid var(--border-color)'
-                        }}>
-                          <span style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                            {item.ingredient_name}
-                          </span>
-                          <span style={{ fontSize: '0.875rem', fontWeight: 700, color: 'var(--primary)' }}>
-                            {item.quantity} {item.unit}
-                          </span>
+                  <div style={{ padding: '1.25rem', flexGrow: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                    {req.order_number && (
+                      <div style={{ marginBottom: '1.25rem', textAlign: 'center', padding: '0.75rem', backgroundColor: 'var(--bg-secondary)', borderRadius: '0.5rem', border: '1px solid var(--border-color)' }}>
+                        <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '0.2rem' }}>
+                          Linked Order
                         </div>
-                      ))}
-                    </div>
-                    
-                    {req.notes && (
-                      <div style={{
-                        padding: '0.75rem',
-                        backgroundColor: 'rgba(245, 158, 11, 0.08)',
-                        borderLeft: '3px solid #f59e0b',
-                        borderRadius: '0.35rem',
-                        fontSize: '0.875rem',
-                        color: 'var(--text-secondary)',
-                        fontStyle: 'italic'
-                      }}>
-                        <span style={{ fontWeight: 600, fontStyle: 'normal' }}>Notes:</span> {req.notes}
+                        <div style={{ fontSize: '1.125rem', fontWeight: 700, color: 'var(--primary)' }}>
+                          #{req.order_number}
+                        </div>
                       </div>
                     )}
-                  </div>
-
-                  {/* Card Footer (Action) */}
-                  <div style={{ padding: '1.25rem', borderTop: '1px solid var(--border-color)', backgroundColor: 'var(--bg-primary)' }}>
-                    <button 
-                      onClick={() => handleFulfill(req.id)}
+                    
+                    <button
+                      onClick={() => setSelectedRequest(req)}
                       className="btn"
                       style={{
-                        width: '100%',
-                        backgroundColor: '#10b981',
-                        color: '#fff',
-                        border: 'none',
                         padding: '0.75rem',
+                        backgroundColor: 'transparent',
+                        border: '1px solid var(--border-color)',
                         borderRadius: '0.5rem',
+                        color: 'var(--text-primary)',
                         fontWeight: 600,
-                        fontSize: '0.9375rem',
+                        fontSize: '0.875rem',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
                         gap: '0.5rem',
-                        boxShadow: '0 4px 12px rgba(16, 185, 129, 0.25)',
-                        transition: 'transform 0.1s, box-shadow 0.2s',
-                        cursor: 'pointer'
+                        width: '100%',
+                        transition: 'all 0.2s'
                       }}
-                      onMouseEnter={e => {
-                        e.currentTarget.style.transform = 'translateY(-1px)';
-                        e.currentTarget.style.boxShadow = '0 6px 16px rgba(16, 185, 129, 0.35)';
-                      }}
-                      onMouseLeave={e => {
-                        e.currentTarget.style.transform = 'translateY(0)';
-                        e.currentTarget.style.boxShadow = '0 4px 12px rgba(16, 185, 129, 0.25)';
-                      }}
+                      onMouseEnter={e => e.currentTarget.style.backgroundColor = 'var(--bg-secondary)'}
+                      onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
                     >
                       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                        <polyline points="20 6 9 17 4 12" />
+                        <line x1="8" y1="6" x2="21" y2="6"></line>
+                        <line x1="8" y1="12" x2="21" y2="12"></line>
+                        <line x1="8" y1="18" x2="21" y2="18"></line>
+                        <line x1="3" y1="6" x2="3.01" y2="6"></line>
+                        <line x1="3" y1="12" x2="3.01" y2="12"></line>
+                        <line x1="3" y1="18" x2="3.01" y2="18"></line>
                       </svg>
-                      Fulfill & Deduct Stock
+                      ดูรายการเบิก ({req.items?.length || 0})
                     </button>
+                  </div>
+
+                  {/* Card Footer (Action) */}
+                  <div style={{ padding: '1.25rem', borderTop: '1px solid var(--border-color)', backgroundColor: 'var(--bg-primary)' }}>
+                    {req.status === 'PENDING' ? (
+                      <button 
+                        onClick={() => handleAccept(req.id)}
+                        className="btn"
+                        style={{
+                          width: '100%',
+                          backgroundColor: 'var(--primary)',
+                          color: '#fff',
+                          border: 'none',
+                          padding: '0.75rem',
+                          borderRadius: '0.5rem',
+                          fontWeight: 600,
+                          fontSize: '0.9375rem',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '0.5rem',
+                          transition: 'all 0.2s ease',
+                          boxShadow: '0 2px 8px rgba(99, 102, 241, 0.25)',
+                        }}
+                      >
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                          <path d="M5 13l4 4L19 7" />
+                        </svg>
+                        รับเรื่อง (Accept)
+                      </button>
+                    ) : (
+                      <button 
+                        onClick={() => handleFulfill(req.id)}
+                        className="btn"
+                        style={{
+                          width: '100%',
+                          backgroundColor: '#10b981',
+                          color: '#fff',
+                          border: 'none',
+                          padding: '0.75rem',
+                          borderRadius: '0.5rem',
+                          fontWeight: 600,
+                          fontSize: '0.9375rem',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '0.5rem',
+                          transition: 'all 0.2s ease',
+                          boxShadow: '0 2px 8px rgba(16, 185, 129, 0.25)',
+                        }}
+                      >
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                          <path d="M5 12l5 5L20 7" />
+                        </svg>
+                        จัดของเสร็จเเล้ว (Complete)
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -300,8 +390,8 @@ export const InventoryIssuance = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {historyRequests.map((req) => (
-                    <tr key={req.id}>
+                  {paginatedHistory.map((req) => (
+                    <tr key={req.id} onClick={() => setSelectedRequest(req)} style={{ cursor: 'pointer' }}>
                       <td style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>
                         #{String(req.id).padStart(4, '0')}
                       </td>
@@ -313,21 +403,17 @@ export const InventoryIssuance = () => {
                       <td style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
                         {req.requested_by_username}
                       </td>
-                      <td>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
-                          {req.items?.map(i => (
-                            <span key={i.id} style={{
-                              backgroundColor: 'var(--bg-secondary)',
-                              border: '1px solid var(--border-color)',
-                              padding: '0.2rem 0.5rem',
-                              borderRadius: '0.35rem',
-                              fontSize: '0.8125rem',
-                              fontWeight: 500,
-                              color: 'var(--text-primary)'
-                            }}>
-                              {i.ingredient_name} <span style={{ color: 'var(--primary)', fontWeight: 700, marginLeft: '0.2rem' }}>{i.quantity}</span> {i.unit}
-                            </span>
-                          ))}
+                      <td style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', fontWeight: 500 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                            <line x1="8" y1="6" x2="21" y2="6"></line>
+                            <line x1="8" y1="12" x2="21" y2="12"></line>
+                            <line x1="8" y1="18" x2="21" y2="18"></line>
+                            <line x1="3" y1="6" x2="3.01" y2="6"></line>
+                            <line x1="3" y1="12" x2="3.01" y2="12"></line>
+                            <line x1="3" y1="18" x2="3.01" y2="18"></line>
+                          </svg>
+                          {req.items?.length || 0} รายการ
                         </div>
                       </td>
                       <td style={{ textAlign: 'center' }}>
@@ -362,10 +448,173 @@ export const InventoryIssuance = () => {
                 </tbody>
               </table>
             </div>
+
+            {/* Pagination Controls */}
+            {historyRequests.length > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1rem 1.5rem', borderTop: '1px solid var(--border-color)', backgroundColor: 'var(--bg-primary)', borderBottomLeftRadius: '0.75rem', borderBottomRightRadius: '0.75rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                  <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>Show</span>
+                  <select 
+                    value={historyItemsPerPage}
+                    onChange={(e) => {
+                      setHistoryItemsPerPage(Number(e.target.value));
+                      setHistoryPage(1);
+                    }}
+                    style={{ 
+                      padding: '0.35rem 1.75rem 0.35rem 0.75rem', 
+                      borderRadius: '0.35rem', 
+                      border: '1px solid var(--border-color)',
+                      backgroundColor: 'var(--bg-secondary)',
+                      color: 'var(--text-primary)',
+                      fontSize: '0.875rem',
+                      appearance: 'none',
+                      backgroundSize: '12px',
+                      backgroundPosition: 'calc(100% - 10px) center',
+                      backgroundRepeat: 'no-repeat',
+                      backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E")`
+                    }}
+                  >
+                    <option value={10}>10</option>
+                    <option value={20}>20</option>
+                    <option value={50}>50</option>
+                  </select>
+                  <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>entries</span>
+                </div>
+                
+                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                  <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
+                    Page <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{historyPage}</span> of {historyTotalPages}
+                  </span>
+                  <div style={{ display: 'flex', gap: '0.25rem' }}>
+                    <button
+                      onClick={() => setHistoryPage(p => Math.max(1, p - 1))}
+                      disabled={historyPage === 1}
+                      style={{
+                        padding: '0.35rem 0.75rem',
+                        backgroundColor: historyPage === 1 ? 'var(--bg-secondary)' : 'var(--bg-tertiary)',
+                        border: '1px solid var(--border-color)',
+                        borderRadius: '0.35rem',
+                        color: historyPage === 1 ? 'var(--text-tertiary)' : 'var(--text-primary)',
+                        cursor: historyPage === 1 ? 'not-allowed' : 'pointer',
+                        fontSize: '0.875rem',
+                        fontWeight: 500,
+                        transition: 'all 0.2s'
+                      }}
+                      onMouseEnter={e => { if (historyPage !== 1) e.currentTarget.style.backgroundColor = 'var(--bg-hover)' }}
+                      onMouseLeave={e => { if (historyPage !== 1) e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)' }}
+                    >
+                      Prev
+                    </button>
+                    <button
+                      onClick={() => setHistoryPage(p => Math.min(historyTotalPages, p + 1))}
+                      disabled={historyPage === historyTotalPages}
+                      style={{
+                        padding: '0.35rem 0.75rem',
+                        backgroundColor: historyPage === historyTotalPages ? 'var(--bg-secondary)' : 'var(--bg-tertiary)',
+                        border: '1px solid var(--border-color)',
+                        borderRadius: '0.35rem',
+                        color: historyPage === historyTotalPages ? 'var(--text-tertiary)' : 'var(--text-primary)',
+                        cursor: historyPage === historyTotalPages ? 'not-allowed' : 'pointer',
+                        fontSize: '0.875rem',
+                        fontWeight: 500,
+                        transition: 'all 0.2s'
+                      }}
+                      onMouseEnter={e => { if (historyPage !== historyTotalPages) e.currentTarget.style.backgroundColor = 'var(--bg-hover)' }}
+                      onMouseLeave={e => { if (historyPage !== historyTotalPages) e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)' }}
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
         
       </div>
+
+      {/* Items Modal */}
+      {selectedRequest && (
+        <div className="modal-backdrop" onClick={() => setSelectedRequest(null)}>
+          <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: '500px' }}>
+            <div className="modal-header">
+              <h2 className="modal-title">รายการเบิก (Request #{String(selectedRequest.id).padStart(4, '0')})</h2>
+              <button 
+                onClick={() => setSelectedRequest(null)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '1.5rem', lineHeight: 1, padding: '0.2rem', color: 'var(--text-secondary)' }}
+              >
+                &times;
+              </button>
+            </div>
+            
+            <div className="modal-body">
+              {selectedRequest.order_number && (
+                <div style={{ marginBottom: '1.25rem', padding: '0.75rem 1rem', backgroundColor: 'var(--bg-secondary)', borderRadius: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" strokeWidth="2.5">
+                    <circle cx="9" cy="21" r="1"></circle>
+                    <circle cx="20" cy="21" r="1"></circle>
+                    <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"></path>
+                  </svg>
+                  <div>
+                    <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Linked Order</div>
+                    <div style={{ fontSize: '0.9375rem', fontWeight: 700, color: 'var(--text-primary)' }}>#{selectedRequest.order_number}</div>
+                  </div>
+                </div>
+              )}
+
+              <div style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '0.75rem' }}>
+                Requested Items
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                {selectedRequest.items?.map(item => (
+                  <div key={item.id} style={{ 
+                    display: 'flex', 
+                    justifyContent: 'space-between', 
+                    alignItems: 'center',
+                    padding: '0.75rem 1rem',
+                    backgroundColor: 'var(--bg-primary)',
+                    borderRadius: '0.5rem',
+                    border: '1px solid var(--border-color)'
+                  }}>
+                    <span style={{ fontSize: '0.9375rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                      {item.ingredient_name}
+                    </span>
+                    <span style={{ fontSize: '0.9375rem', fontWeight: 700, color: 'var(--primary)' }}>
+                      {item.quantity} {item.unit}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              {selectedRequest.notes && (
+                <div style={{
+                  marginTop: '1.25rem',
+                  padding: '1rem',
+                  backgroundColor: 'rgba(245, 158, 11, 0.08)',
+                  borderLeft: '3px solid #f59e0b',
+                  borderRadius: '0.35rem',
+                  fontSize: '0.875rem',
+                  color: 'var(--text-secondary)'
+                }}>
+                  <div style={{ fontWeight: 600, marginBottom: '0.25rem' }}>Notes:</div>
+                  <div style={{ fontStyle: 'italic', lineHeight: 1.5 }}>{selectedRequest.notes}</div>
+                </div>
+              )}
+            </div>
+            
+            <div className="modal-footer" style={{ borderTop: 'none', paddingTop: 0 }}>
+              <button 
+                type="button" 
+                className="btn btn-secondary" 
+                onClick={() => setSelectedRequest(null)}
+                style={{ width: '100%' }}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </Layout>
   );
 };

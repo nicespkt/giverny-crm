@@ -225,6 +225,18 @@ router.post('/packages', authorize(Permission.INVENTORY), async (req, res) => {
     const expDate = expiry_date ? expiry_date : null;
     const itemCode = code?.trim() || null;
 
+    // If a code is provided, check it doesn't already exist in ingredients table
+    if (itemCode) {
+      const dupIngredient = await pool.query('SELECT id FROM ingredients WHERE code = $1', [itemCode]);
+      if (dupIngredient.rows.length > 0) {
+        return res.status(409).json({ error: `Item code "${itemCode}" is already used by an ingredient. Codes must be unique across all items.` });
+      }
+      const dupPackage = await pool.query('SELECT id FROM packages WHERE code = $1', [itemCode]);
+      if (dupPackage.rows.length > 0) {
+        return res.status(409).json({ error: `Item code "${itemCode}" is already used by another package.` });
+      }
+    }
+
     const result = await pool.query(
       `INSERT INTO packages (code, name, unit, cost_per_unit, stock_quantity, min_stock, expiry_alert_days, expiry_date, description)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -234,7 +246,20 @@ router.post('/packages', authorize(Permission.INVENTORY), async (req, res) => {
 
     const inserted = result.rows[0];
     if (!inserted.code) {
-      const defaultCode = `PK-${String(inserted.id).padStart(4, '0')}`;
+      let prefix = 'PK';
+      const catRes = await pool.query("SELECT prefix_code FROM inventory_categories WHERE key = 'PACKAGE'");
+      if (catRes.rows.length > 0 && catRes.rows[0].prefix_code) {
+        prefix = catRes.rows[0].prefix_code;
+      }
+      
+      let defaultCode = `${prefix}-${String(inserted.id).padStart(4, '0')}`;
+      
+      // Make sure auto-generated code doesn't clash with ingredients either
+      let dupCheck = await pool.query('SELECT id FROM ingredients WHERE code = $1', [defaultCode]);
+      if (dupCheck.rows.length > 0) {
+        defaultCode = `${prefix}G-${String(inserted.id).padStart(4, '0')}`;
+      }
+      
       await pool.query('UPDATE packages SET code = $1 WHERE id = $2', [defaultCode, inserted.id]);
       inserted.code = defaultCode;
     }
@@ -373,6 +398,47 @@ router.post('/request', authorize(Permission.INVENTORY_REQUEST), async (req: Aut
 
     await client.query('BEGIN');
 
+    // Validate stock availability from DB before creating the request
+    for (const item of items) {
+      if (!item.item_code) {
+        throw new Error(`item_code is required for each item`);
+      }
+      if (!item.quantity || item.quantity <= 0) {
+        throw new Error(`Quantity must be greater than zero`);
+      }
+
+      // Check ingredients table
+      const ingCheck = await client.query(
+        'SELECT name, stock_quantity FROM ingredients WHERE code = $1',
+        [item.item_code]
+      );
+      if (ingCheck.rows.length > 0) {
+        const avail = Number(ingCheck.rows[0].stock_quantity);
+        if (avail <= 0) {
+          throw new Error(`"${ingCheck.rows[0].name}" (${item.item_code}) สต็อกหมดแล้ว`);
+        }
+        if (avail < Number(item.quantity)) {
+          throw new Error(`"${ingCheck.rows[0].name}" (${item.item_code}) สต็อกไม่พอ: มี ${avail} แต่ขอ ${item.quantity}`);
+        }
+        continue;
+      }
+
+      // Check packages table
+      const pkgCheck = await client.query(
+        'SELECT name, stock_quantity FROM packages WHERE code = $1',
+        [item.item_code]
+      );
+      if (pkgCheck.rows.length > 0) {
+        const avail = Number(pkgCheck.rows[0].stock_quantity);
+        if (avail <= 0) {
+          throw new Error(`"${pkgCheck.rows[0].name}" (${item.item_code}) สต็อกหมดแล้ว`);
+        }
+        if (avail < Number(item.quantity)) {
+          throw new Error(`"${pkgCheck.rows[0].name}" (${item.item_code}) สต็อกไม่พอ: มี ${avail} แต่ขอ ${item.quantity}`);
+        }
+      }
+    }
+
     const requestRes = await client.query(
       'INSERT INTO material_requests (user_id, notes, order_id) VALUES ($1, $2, $3) RETURNING id',
       [userId, notes || null, order_id || null]
@@ -381,17 +447,18 @@ router.post('/request', authorize(Permission.INVENTORY_REQUEST), async (req: Aut
 
     for (const item of items) {
       await client.query(
-        'INSERT INTO material_request_items (request_id, ingredient_id, quantity) VALUES ($1, $2, $3)',
-        [requestId, item.ingredient_id, item.quantity]
+        'INSERT INTO material_request_items (request_id, ingredient_id, item_code, quantity) VALUES ($1, $2, $3, $4)',
+        [requestId, item.ingredient_id || null, item.item_code, item.quantity]
       );
     }
 
     await client.query('COMMIT');
     res.status(201).json({ id: requestId });
-  } catch (error) {
+  } catch (error: any) {
     await client.query('ROLLBACK');
     console.error('Create material request error:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    const userMsg = error.message?.includes('สต็อก') ? error.message : 'Internal server error';
+    res.status(userMsg === 'Internal server error' ? 500 : 400).json({ error: userMsg });
   } finally {
     client.release();
   }
@@ -421,9 +488,21 @@ router.get('/request', authorize(Permission.INVENTORY_ISSUANCE, Permission.DASHB
 
     const requests = await Promise.all(result.rows.map(async (request) => {
       const items = await pool.query(`
-        SELECT mri.*, i.name as ingredient_name, i.unit
+        SELECT mri.*,
+          COALESCE(
+            CASE WHEN mri.item_code IS NOT NULL THEN i.name ELSE NULL END,
+            CASE WHEN mri.ingredient_id IS NOT NULL AND mri.item_code IS NULL THEN i2.name ELSE NULL END,
+            CASE WHEN mri.item_code IS NOT NULL THEN pk.name ELSE NULL END
+          ) as ingredient_name,
+          COALESCE(
+            CASE WHEN mri.item_code IS NOT NULL THEN i.unit ELSE NULL END,
+            CASE WHEN mri.ingredient_id IS NOT NULL AND mri.item_code IS NULL THEN i2.unit ELSE NULL END,
+            CASE WHEN mri.item_code IS NOT NULL THEN pk.unit ELSE NULL END
+          ) as unit
         FROM material_request_items mri
-        LEFT JOIN ingredients i ON mri.ingredient_id = i.id
+        LEFT JOIN ingredients i ON mri.item_code IS NOT NULL AND mri.item_code = i.code
+        LEFT JOIN ingredients i2 ON mri.item_code IS NULL AND mri.ingredient_id IS NOT NULL AND mri.ingredient_id = i2.id
+        LEFT JOIN packages pk ON mri.item_code IS NOT NULL AND mri.item_code = pk.code
         WHERE mri.request_id = $1
       `, [request.id]);
 
@@ -437,8 +516,8 @@ router.get('/request', authorize(Permission.INVENTORY_ISSUANCE, Permission.DASHB
   }
 });
 
-// Fulfill request and deduct stock
-router.post('/request/:id/fulfill', authorize(Permission.INVENTORY_ISSUANCE), async (req: AuthRequest, res) => {
+// Accept request (Mark as preparing)
+router.post('/request/:id/accept', authorize(Permission.INVENTORY_ISSUANCE), async (req: AuthRequest, res) => {
   const client = await pool.connect();
   try {
     const requestId = parseInt(req.params.id);
@@ -455,15 +534,109 @@ router.post('/request/:id/fulfill', authorize(Permission.INVENTORY_ISSUANCE), as
       throw new Error('Request is not in PENDING state');
     }
 
-    // Get items
-    const itemsRes = await client.query('SELECT ingredient_id, quantity FROM material_request_items WHERE request_id = $1', [requestId]);
-    
-    // Deduct stock
+    // Update status to ACCEPTED
+    await client.query(
+      'UPDATE material_requests SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
+      ['ACCEPTED', requestId]
+    );
+
+    await client.query('COMMIT');
+    res.json({ success: true });
+  } catch (error: any) {
+    await client.query('ROLLBACK');
+    console.error('Accept request error:', error);
+    if (error.message === 'Request not found' || error.message === 'Request is not in PENDING state') {
+      res.status(400).json({ error: error.message });
+    } else {
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  } finally {
+    client.release();
+  }
+});
+
+// Fulfill request and deduct stock
+router.post('/request/:id/fulfill', authorize(Permission.INVENTORY_ISSUANCE), async (req: AuthRequest, res) => {
+  const client = await pool.connect();
+  try {
+    const requestId = parseInt(req.params.id);
+    const userId = req.user!.userId;
+
+    await client.query('BEGIN');
+
+    // Check if accepted (or pending for backwards compatibility during transition, but let's strictly require ACCEPTED)
+    const checkRes = await client.query('SELECT status FROM material_requests WHERE id = $1 FOR UPDATE', [requestId]);
+    if (checkRes.rows.length === 0) {
+      throw new Error('Request not found');
+    }
+    if (checkRes.rows[0].status !== 'ACCEPTED' && checkRes.rows[0].status !== 'PENDING') {
+      throw new Error('Request is not in ACCEPTED state');
+    }
+
+    // Get items with item_code for proper stock deduction
+    const itemsRes = await client.query(
+      'SELECT ingredient_id, item_code, quantity FROM material_request_items WHERE request_id = $1',
+      [requestId]
+    );
+
+    // Check stock availability first
     for (const item of itemsRes.rows) {
-      await client.query(
-        'UPDATE ingredients SET stock_quantity = stock_quantity - $1 WHERE id = $2',
-        [item.quantity, item.ingredient_id]
-      );
+      if (item.item_code) {
+        // Check ingredients table first
+        const ingCheck = await client.query(
+          'SELECT stock_quantity FROM ingredients WHERE code = $1',
+          [item.item_code]
+        );
+        if (ingCheck.rows.length > 0) {
+          if (Number(ingCheck.rows[0].stock_quantity) < Number(item.quantity)) {
+            throw new Error(`สต็อกไม่พอ: รหัส ${item.item_code} มีแค่ ${ingCheck.rows[0].stock_quantity} แต่ต้องการ ${item.quantity}`);
+          }
+          continue;
+        }
+        // Check packages table
+        const pkgCheck = await client.query(
+          'SELECT stock_quantity FROM packages WHERE code = $1',
+          [item.item_code]
+        );
+        if (pkgCheck.rows.length > 0) {
+          if (Number(pkgCheck.rows[0].stock_quantity) < Number(item.quantity)) {
+            throw new Error(`สต็อกไม่พอ: รหัส ${item.item_code} มีแค่ ${pkgCheck.rows[0].stock_quantity} แต่ต้องการ ${item.quantity}`);
+          }
+        }
+      } else if (item.ingredient_id) {
+        // Fallback for old records without item_code
+        const ingCheck = await client.query(
+          'SELECT stock_quantity FROM ingredients WHERE id = $1',
+          [item.ingredient_id]
+        );
+        if (ingCheck.rows.length > 0 && Number(ingCheck.rows[0].stock_quantity) < Number(item.quantity)) {
+          throw new Error(`สต็อกไม่พอสำหรับ ingredient id ${item.ingredient_id}`);
+        }
+      }
+    }
+
+    // Deduct stock (GREATEST ensures stock never goes below 0)
+    for (const item of itemsRes.rows) {
+      if (item.item_code) {
+        // Try deducting from ingredients by code
+        const ingUpdate = await client.query(
+          'UPDATE ingredients SET stock_quantity = GREATEST(stock_quantity - $1, 0), updated_at = CURRENT_TIMESTAMP WHERE code = $2 RETURNING id',
+          [item.quantity, item.item_code]
+        );
+        if (ingUpdate.rowCount === 0) {
+          // Not found in ingredients, try packages
+          await client.query(
+            'UPDATE packages SET stock_quantity = GREATEST(stock_quantity - $1, 0), updated_at = CURRENT_TIMESTAMP WHERE code = $2',
+            [item.quantity, item.item_code]
+          );
+        }
+      } else if (item.ingredient_id) {
+        // Fallback for old records without item_code
+        await client.query(
+          'UPDATE ingredients SET stock_quantity = GREATEST(stock_quantity - $1, 0), updated_at = CURRENT_TIMESTAMP WHERE id = $2',
+          [item.quantity, item.ingredient_id]
+        );
+      }
     }
 
     // Update status
@@ -477,7 +650,46 @@ router.post('/request/:id/fulfill', authorize(Permission.INVENTORY_ISSUANCE), as
   } catch (error: any) {
     await client.query('ROLLBACK');
     console.error('Fulfill request error:', error);
-    if (error.message === 'Request not found' || error.message === 'Request is not in PENDING state') {
+    if (error.message === 'Request not found' || error.message === 'Request is not in ACCEPTED state') {
+      res.status(400).json({ error: error.message });
+    } else {
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  } finally {
+    client.release();
+  }
+});
+
+// Cancel request
+router.post('/request/:id/cancel', authorize(Permission.INVENTORY_ISSUANCE), async (req: AuthRequest, res) => {
+  const client = await pool.connect();
+  try {
+    const requestId = parseInt(req.params.id);
+    const userId = req.user!.userId;
+
+    await client.query('BEGIN');
+
+    // Check if pending or accepted
+    const checkRes = await client.query('SELECT status FROM material_requests WHERE id = $1 FOR UPDATE', [requestId]);
+    if (checkRes.rows.length === 0) {
+      throw new Error('Request not found');
+    }
+    if (checkRes.rows[0].status !== 'PENDING' && checkRes.rows[0].status !== 'ACCEPTED') {
+      throw new Error('Only pending or accepted requests can be cancelled');
+    }
+
+    // Update status
+    await client.query(
+      'UPDATE material_requests SET status = $1, fulfilled_by = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3',
+      ['CANCELLED', userId, requestId]
+    );
+
+    await client.query('COMMIT');
+    res.json({ success: true });
+  } catch (error: any) {
+    await client.query('ROLLBACK');
+    console.error('Cancel request error:', error);
+    if (error.message === 'Request not found' || error.message === 'Only pending or accepted requests can be cancelled') {
       res.status(400).json({ error: error.message });
     } else {
       res.status(500).json({ error: 'Internal server error' });

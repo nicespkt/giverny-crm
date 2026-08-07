@@ -53,6 +53,18 @@ router.post('/', async (req, res) => {
     const expDate = expiry_date ? expiry_date : null;
     const itemCode = code?.trim() || null;
 
+    // Check code uniqueness across both tables
+    if (itemCode) {
+      const dupPackage = await pool.query('SELECT id FROM packages WHERE code = $1', [itemCode]);
+      if (dupPackage.rows.length > 0) {
+        return res.status(409).json({ error: `Item code "${itemCode}" is already used by a package. Codes must be unique across all items.` });
+      }
+      const dupIng = await pool.query('SELECT id FROM ingredients WHERE code = $1', [itemCode]);
+      if (dupIng.rows.length > 0) {
+        return res.status(409).json({ error: `Item code "${itemCode}" is already used by another ingredient.` });
+      }
+    }
+
     const result = await pool.query(
       `INSERT INTO ingredients (code, name, unit, cost_per_unit, stock_quantity, min_stock, expiry_alert_days, type, expiry_date, description)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)

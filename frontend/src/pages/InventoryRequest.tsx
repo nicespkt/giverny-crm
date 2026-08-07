@@ -21,6 +21,9 @@ export const InventoryRequest = () => {
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [viewRequest, setViewRequest] = useState<any>(null);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyItemsPerPage, setHistoryItemsPerPage] = useState(10);
 
   // Form State
   const [activeCategory, setActiveCategory] = useState<string>('ALL');
@@ -125,14 +128,13 @@ export const InventoryRequest = () => {
   }, [allItems, idSearch, selectedItems]);
 
   const handleSelectItem = (item: ItemData) => {
-    const code = item.code || `${item._source === 'package' ? 'PK' : 'RM'}-${String(item.id).padStart(4, '0')}`;
     setSelectedItems(prev => [...prev, {
       id: item.id,
       name: item.name,
       unit: item.unit,
       quantity: 1,
       stock: Number(item.stock_quantity),
-      code,
+      code: item.code,
       source: item._source,
     }]);
     setDropdownOpen(false);
@@ -184,6 +186,14 @@ export const InventoryRequest = () => {
       setTimeout(() => setErrorMsg(''), 3000);
       return;
     }
+    // Check stock availability
+    const outOfStock = selectedItems.filter(item => item.quantity > item.stock);
+    if (outOfStock.length > 0) {
+      const names = outOfStock.map(i => `"${i.name}" (ขอ ${i.quantity}, มี ${i.stock} ${i.unit})`).join(', ');
+      setErrorMsg(`สต็อกไม่พอ: ${names}`);
+      setTimeout(() => setErrorMsg(''), 5000);
+      return;
+    }
 
     try {
       setIsSubmitting(true);
@@ -191,7 +201,8 @@ export const InventoryRequest = () => {
         notes,
         order_id: selectedOrder ? Number(selectedOrder) : undefined,
         items: selectedItems.map(item => ({
-          ingredient_id: item.id,
+          ingredient_id: item.source === 'ingredient' ? item.id : undefined,
+          item_code: item.code,
           quantity: item.quantity,
         })),
       });
@@ -209,9 +220,10 @@ export const InventoryRequest = () => {
         setNotes('');
         setSelectedOrder('');
       }, 1500);
-    } catch {
-      setErrorMsg('Failed to submit request. Please try again.');
-      setTimeout(() => setErrorMsg(''), 4000);
+    } catch (err: any) {
+      const serverMsg = err?.response?.data?.error;
+      setErrorMsg(serverMsg || 'Failed to submit request. Please try again.');
+      setTimeout(() => setErrorMsg(''), 5000);
     } finally {
       setIsSubmitting(false);
     }
@@ -236,6 +248,13 @@ export const InventoryRequest = () => {
 
   const totalRequestItems = selectedItems.length;
   const totalRequestQty = selectedItems.reduce((sum, i) => sum + i.quantity, 0);
+
+  const historyRequests = Array.isArray(requests) ? [...requests].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()) : [];
+  const historyTotalPages = Math.ceil(historyRequests.length / historyItemsPerPage) || 1;
+  const paginatedHistory = historyRequests.slice(
+    (historyPage - 1) * historyItemsPerPage,
+    historyPage * historyItemsPerPage
+  );
 
   return (
     <Layout>
@@ -307,8 +326,8 @@ export const InventoryRequest = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {Array.isArray(requests) && requests.map((req) => (
-                    <tr key={req.id}>
+                  {paginatedHistory.map((req) => (
+                    <tr key={req.id} onClick={() => setViewRequest(req)} style={{ cursor: 'pointer' }}>
                       <td style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>
                         #{String(req.id).padStart(4, '0')}
                       </td>
@@ -334,21 +353,17 @@ export const InventoryRequest = () => {
                           <span style={{ color: 'var(--text-tertiary)', fontSize: '0.875rem' }}>-</span>
                         )}
                       </td>
-                      <td>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
-                          {req.items?.map(i => (
-                            <span key={i.id} style={{
-                              backgroundColor: 'var(--bg-secondary)',
-                              border: '1px solid var(--border-color)',
-                              padding: '0.2rem 0.5rem',
-                              borderRadius: '0.35rem',
-                              fontSize: '0.8125rem',
-                              fontWeight: 500,
-                              color: 'var(--text-primary)'
-                            }}>
-                              {i.ingredient_name} <span style={{ color: 'var(--primary)', fontWeight: 700, marginLeft: '0.2rem' }}>{i.quantity}</span> {i.unit}
-                            </span>
-                          ))}
+                      <td style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', fontWeight: 500 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                            <line x1="8" y1="6" x2="21" y2="6"></line>
+                            <line x1="8" y1="12" x2="21" y2="12"></line>
+                            <line x1="8" y1="18" x2="21" y2="18"></line>
+                            <line x1="3" y1="6" x2="3.01" y2="6"></line>
+                            <line x1="3" y1="12" x2="3.01" y2="12"></line>
+                            <line x1="3" y1="18" x2="3.01" y2="18"></line>
+                          </svg>
+                          {req.items?.length || 0} รายการ
                         </div>
                       </td>
                       <td style={{ textAlign: 'center' }}>
@@ -387,6 +402,86 @@ export const InventoryRequest = () => {
                 </tbody>
               </table>
             </div>
+
+            {/* Pagination Controls */}
+            {historyRequests.length > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1rem 1.5rem', borderTop: '1px solid var(--border-color)', backgroundColor: 'var(--bg-primary)', borderBottomLeftRadius: '0.75rem', borderBottomRightRadius: '0.75rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                  <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>Show</span>
+                  <select 
+                    value={historyItemsPerPage}
+                    onChange={(e) => {
+                      setHistoryItemsPerPage(Number(e.target.value));
+                      setHistoryPage(1);
+                    }}
+                    style={{ 
+                      padding: '0.35rem 1.75rem 0.35rem 0.75rem', 
+                      borderRadius: '0.35rem', 
+                      border: '1px solid var(--border-color)',
+                      backgroundColor: 'var(--bg-secondary)',
+                      color: 'var(--text-primary)',
+                      fontSize: '0.875rem',
+                      appearance: 'none',
+                      backgroundSize: '12px',
+                      backgroundPosition: 'calc(100% - 10px) center',
+                      backgroundRepeat: 'no-repeat',
+                      backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E")`
+                    }}
+                  >
+                    <option value={10}>10</option>
+                    <option value={20}>20</option>
+                    <option value={50}>50</option>
+                  </select>
+                  <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>entries</span>
+                </div>
+                
+                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                  <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
+                    Page <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{historyPage}</span> of {historyTotalPages}
+                  </span>
+                  <div style={{ display: 'flex', gap: '0.25rem' }}>
+                    <button
+                      onClick={() => setHistoryPage(p => Math.max(1, p - 1))}
+                      disabled={historyPage === 1}
+                      style={{
+                        padding: '0.35rem 0.75rem',
+                        backgroundColor: historyPage === 1 ? 'var(--bg-secondary)' : 'var(--bg-tertiary)',
+                        border: '1px solid var(--border-color)',
+                        borderRadius: '0.35rem',
+                        color: historyPage === 1 ? 'var(--text-tertiary)' : 'var(--text-primary)',
+                        cursor: historyPage === 1 ? 'not-allowed' : 'pointer',
+                        fontSize: '0.875rem',
+                        fontWeight: 500,
+                        transition: 'all 0.2s'
+                      }}
+                      onMouseEnter={e => { if (historyPage !== 1) e.currentTarget.style.backgroundColor = 'var(--bg-hover)' }}
+                      onMouseLeave={e => { if (historyPage !== 1) e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)' }}
+                    >
+                      Prev
+                    </button>
+                    <button
+                      onClick={() => setHistoryPage(p => Math.min(historyTotalPages, p + 1))}
+                      disabled={historyPage === historyTotalPages}
+                      style={{
+                        padding: '0.35rem 0.75rem',
+                        backgroundColor: historyPage === historyTotalPages ? 'var(--bg-secondary)' : 'var(--bg-tertiary)',
+                        border: '1px solid var(--border-color)',
+                        borderRadius: '0.35rem',
+                        color: historyPage === historyTotalPages ? 'var(--text-tertiary)' : 'var(--text-primary)',
+                        cursor: historyPage === historyTotalPages ? 'not-allowed' : 'pointer',
+                        fontSize: '0.875rem',
+                        fontWeight: 500,
+                        transition: 'all 0.2s'
+                      }}
+                      onMouseEnter={e => { if (historyPage !== historyTotalPages) e.currentTarget.style.backgroundColor = 'var(--bg-hover)' }}
+                      onMouseLeave={e => { if (historyPage !== historyTotalPages) e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)' }}
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -514,8 +609,8 @@ export const InventoryRequest = () => {
                       <label style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '0.4rem', display: 'block' }}>
                         Select Item
                       </label>
-                      <div style={{ position: 'relative', cursor: 'pointer' }} onClick={() => setDropdownOpen(!dropdownOpen)}>
-                        <div style={{ position: 'absolute', left: '0.85rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)', pointerEvents: 'none', display: 'flex', alignItems: 'center' }}>
+                      <div style={{ position: 'relative' }}>
+                        <div style={{ position: 'absolute', left: '0.85rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)', pointerEvents: 'none', display: 'flex', alignItems: 'center', zIndex: 1 }}>
                           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                             <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
                           </svg>
@@ -525,8 +620,9 @@ export const InventoryRequest = () => {
                           className="form-input"
                           placeholder="Search and select an item..."
                           value={dropdownSearch}
-                          onChange={(e) => { setDropdownSearch(e.target.value); setDropdownOpen(true); }}
+                          onChange={(e) => { setDropdownSearch(e.target.value); if (!dropdownOpen) setDropdownOpen(true); }}
                           onFocus={() => setDropdownOpen(true)}
+                          onMouseDown={(e) => e.stopPropagation()}
                           style={{ padding: '0.65rem 2.5rem', fontSize: '0.9375rem', borderRadius: '0.625rem', cursor: 'text', width: '100%', backgroundColor: 'var(--bg-primary)' }}
                         />
                         <div style={{ position: 'absolute', right: '0.85rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)', pointerEvents: 'none' }}>
@@ -543,23 +639,41 @@ export const InventoryRequest = () => {
                             <div style={{ padding: '1.25rem', textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.875rem' }}>No items found</div>
                           ) : (
                             dropdownItems.map(item => {
-                              const code = item.code || `${item._source === 'package' ? 'PK' : 'RM'}-${String(item.id).padStart(4, '0')}`;
+                              const stockQty = Number(item.stock_quantity);
+                              const outOfStock = stockQty <= 0;
                               return (
                                 <div
                                   key={`${item._source}-${item.id}`}
-                                  onClick={(e) => { e.stopPropagation(); handleSelectItem(item); }}
-                                  style={{ padding: '0.65rem 1rem', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)', transition: 'background 0.15s ease' }}
-                                  onMouseEnter={e => e.currentTarget.style.backgroundColor = 'var(--bg-hover)'}
-                                  onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
+                                  onClick={(e) => { 
+                                    if (outOfStock) return;
+                                    e.stopPropagation(); 
+                                    handleSelectItem(item); 
+                                  }}
+                                  style={{ 
+                                    padding: '0.65rem 1rem', 
+                                    cursor: outOfStock ? 'not-allowed' : 'pointer', 
+                                    display: 'flex', 
+                                    justifyContent: 'space-between', 
+                                    alignItems: 'center', 
+                                    borderBottom: '1px solid var(--border-color)', 
+                                    transition: 'background 0.15s ease',
+                                    opacity: outOfStock ? 0.5 : 1,
+                                    backgroundColor: outOfStock ? 'rgba(239,68,68,0.04)' : undefined,
+                                  }}
+                                  onMouseEnter={e => { if (!outOfStock) e.currentTarget.style.backgroundColor = 'var(--bg-hover)'; }}
+                                  onMouseLeave={e => { e.currentTarget.style.backgroundColor = outOfStock ? 'rgba(239,68,68,0.04)' : 'transparent'; }}
                                 >
                                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                                    <span style={{ fontFamily: 'monospace', fontSize: '0.75rem', fontWeight: 600, color: 'var(--primary)', backgroundColor: 'var(--primary-light)', padding: '0.2rem 0.45rem', borderRadius: '0.25rem' }}>
-                                      {code}
+                                    <span style={{ fontFamily: 'monospace', fontSize: '0.75rem', fontWeight: 600, color: outOfStock ? '#ef4444' : 'var(--primary)', backgroundColor: outOfStock ? 'rgba(239,68,68,0.1)' : 'var(--primary-light)', padding: '0.2rem 0.45rem', borderRadius: '0.25rem' }}>
+                                      {item.code}
                                     </span>
-                                    <span style={{ fontWeight: 600, fontSize: '0.9rem', color: 'var(--text-primary)' }}>{item.name}</span>
+                                    <span style={{ fontWeight: 600, fontSize: '0.9rem', color: outOfStock ? 'var(--text-tertiary)' : 'var(--text-primary)' }}>{item.name}</span>
+                                    {outOfStock && (
+                                      <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#ef4444', backgroundColor: 'rgba(239,68,68,0.1)', padding: '0.1rem 0.4rem', borderRadius: '9999px' }}>หมดแล้ว</span>
+                                    )}
                                   </div>
-                                  <span style={{ fontSize: '0.8rem', fontWeight: 500, color: Number(item.stock_quantity) <= 0 ? '#ef4444' : 'var(--text-secondary)' }}>
-                                    {Number(item.stock_quantity).toLocaleString()} {item.unit}
+                                  <span style={{ fontSize: '0.8rem', fontWeight: 500, color: stockQty <= 0 ? '#ef4444' : 'var(--text-secondary)' }}>
+                                    {stockQty.toLocaleString()} {item.unit}
                                   </span>
                                 </div>
                               );
@@ -675,9 +789,36 @@ export const InventoryRequest = () => {
                                 {item.stock.toLocaleString()} {item.unit}
                               </td>
                               <td>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                                  <input type="number" className="form-input" value={item.quantity || ''} onChange={(e) => handleQuantityChange(index, e.target.value)} step="0.01" min="0.01" required style={{ width: '90px', padding: '0.4rem 0.6rem', fontSize: '0.9375rem', fontWeight: 600, borderRadius: '0.5rem', textAlign: 'right', backgroundColor: 'var(--bg-primary)' }} />
-                                  <span style={{ color: 'var(--text-secondary)', fontSize: '0.8125rem', fontWeight: 500 }}>{item.unit}</span>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexDirection: 'column', alignItems: 'flex-start' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                                    <input
+                                      type="number"
+                                      className="form-input"
+                                      value={item.quantity || ''}
+                                      onChange={(e) => handleQuantityChange(index, e.target.value)}
+                                      step="0.01"
+                                      min="0.01"
+                                      required
+                                      style={{
+                                        width: '90px',
+                                        padding: '0.4rem 0.6rem',
+                                        fontSize: '0.9375rem',
+                                        fontWeight: 600,
+                                        borderRadius: '0.5rem',
+                                        textAlign: 'right',
+                                        backgroundColor: 'var(--bg-primary)',
+                                        borderColor: item.quantity > item.stock ? '#ef4444' : undefined,
+                                        boxShadow: item.quantity > item.stock ? '0 0 0 2px rgba(239,68,68,0.25)' : undefined,
+                                      }}
+                                    />
+                                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.8125rem', fontWeight: 500 }}>{item.unit}</span>
+                                  </div>
+                                  {item.quantity > item.stock && (
+                                    <span style={{ fontSize: '0.75rem', color: '#ef4444', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                                      เกิน stock ({item.stock} {item.unit})
+                                    </span>
+                                  )}
                                 </div>
                               </td>
                               <td style={{ textAlign: 'center' }}>
@@ -711,6 +852,89 @@ export const InventoryRequest = () => {
                   </button>
                 </div>
               </form>
+            </div>
+          </div>
+        )}
+
+        {/* View Modal */}
+        {viewRequest && (
+          <div className="modal-backdrop" onClick={() => setViewRequest(null)}>
+            <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: '500px' }}>
+              <div className="modal-header">
+                <h2 className="modal-title">รายการเบิก (Request #{String(viewRequest.id).padStart(4, '0')})</h2>
+                <button 
+                  onClick={() => setViewRequest(null)}
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '1.5rem', lineHeight: 1, padding: '0.2rem', color: 'var(--text-secondary)' }}
+                >
+                  &times;
+                </button>
+              </div>
+              
+              <div className="modal-body">
+                {viewRequest.order_number && (
+                  <div style={{ marginBottom: '1.25rem', padding: '0.75rem 1rem', backgroundColor: 'var(--bg-secondary)', borderRadius: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" strokeWidth="2.5">
+                      <circle cx="9" cy="21" r="1"></circle>
+                      <circle cx="20" cy="21" r="1"></circle>
+                      <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"></path>
+                    </svg>
+                    <div>
+                      <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Linked Order</div>
+                      <div style={{ fontSize: '0.9375rem', fontWeight: 700, color: 'var(--text-primary)' }}>#{viewRequest.order_number}</div>
+                    </div>
+                  </div>
+                )}
+
+                <div style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '0.75rem' }}>
+                  Requested Items
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                  {viewRequest.items?.map((item: any) => (
+                    <div key={item.id} style={{ 
+                      display: 'flex', 
+                      justifyContent: 'space-between', 
+                      alignItems: 'center',
+                      padding: '0.75rem 1rem',
+                      backgroundColor: 'var(--bg-primary)',
+                      borderRadius: '0.5rem',
+                      border: '1px solid var(--border-color)'
+                    }}>
+                      <span style={{ fontSize: '0.9375rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                        {item.ingredient_name}
+                      </span>
+                      <span style={{ fontSize: '0.9375rem', fontWeight: 700, color: 'var(--primary)' }}>
+                        {item.quantity} {item.unit}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                {viewRequest.notes && (
+                  <div style={{
+                    marginTop: '1.25rem',
+                    padding: '1rem',
+                    backgroundColor: 'rgba(245, 158, 11, 0.08)',
+                    borderLeft: '3px solid #f59e0b',
+                    borderRadius: '0.35rem',
+                    fontSize: '0.875rem',
+                    color: 'var(--text-secondary)'
+                  }}>
+                    <div style={{ fontWeight: 600, marginBottom: '0.25rem' }}>Notes:</div>
+                    <div style={{ fontStyle: 'italic', lineHeight: 1.5 }}>{viewRequest.notes}</div>
+                  </div>
+                )}
+              </div>
+              
+              <div className="modal-footer" style={{ borderTop: 'none', paddingTop: 0 }}>
+                <button 
+                  type="button" 
+                  className="btn btn-secondary" 
+                  onClick={() => setViewRequest(null)}
+                  style={{ width: '100%' }}
+                >
+                  Close
+                </button>
+              </div>
             </div>
           </div>
         )}

@@ -143,6 +143,114 @@ router.post('/', authorize(Permission.ORDERS), async (req: AuthRequest, res) => 
   }
 });
 
+// Cancel order
+router.put('/:id/cancel', authorize(Permission.ORDERS), async (req: AuthRequest, res) => {
+  const client = await pool.connect();
+  try {
+    const orderId = parseInt(req.params.id);
+    await client.query('BEGIN');
+    
+    const result = await client.query(`
+      UPDATE orders SET status = 'CANCELLED', updated_at = CURRENT_TIMESTAMP
+      WHERE id = $1 RETURNING *
+    `, [orderId]);
+
+    if (result.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Order not found' });
+    }
+
+    // Delete from production queue so it doesn't show up in production page
+    await client.query('DELETE FROM production_queue WHERE order_id = $1', [orderId]);
+    
+    await client.query('COMMIT');
+    res.json(result.rows[0]);
+  } catch (error) {
+    await client.query('ROLLBACK');
+    console.error('Cancel order error:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  } finally {
+    client.release();
+  }
+});
+
+// Edit order
+router.put('/:id', authorize(Permission.ORDERS), async (req: AuthRequest, res) => {
+  const client = await pool.connect();
+  try {
+    const orderId = parseInt(req.params.id);
+    const { customer_name, notes, items }: CreateOrderRequest = req.body;
+
+    if (!items || items.length === 0) {
+      return res.status(400).json({ error: 'Order must have at least one item' });
+    }
+
+    await client.query('BEGIN');
+
+    // Check if order exists
+    const orderResult = await client.query('SELECT * FROM orders WHERE id = $1', [orderId]);
+    if (orderResult.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Order not found' });
+    }
+
+    // Update orders table
+    await client.query(`
+      UPDATE orders 
+      SET customer_name = $1, notes = $2, updated_at = CURRENT_TIMESTAMP
+      WHERE id = $3
+    `, [customer_name, notes, orderId]);
+
+    // Delete old items
+    await client.query('DELETE FROM order_items WHERE order_id = $1', [orderId]);
+
+    let totalAmount = 0;
+    // Add new items
+    for (const item of items) {
+      const menu = await client.query('SELECT * FROM menus WHERE id = $1', [item.menu_id]);
+      if (menu.rows.length === 0) {
+        throw new Error(`Menu with id ${item.menu_id} not found`);
+      }
+
+      const menuData = menu.rows[0];
+      const subtotal = menuData.price * item.quantity;
+      totalAmount += subtotal;
+
+      await client.query(`
+        INSERT INTO order_items (order_id, menu_id, quantity, unit_price, subtotal, notes)
+        VALUES ($1, $2, $3, $4, $5, $6)
+      `, [orderId, item.menu_id, item.quantity, menuData.price, subtotal, item.notes || null]);
+    }
+
+    // Update total amount
+    await client.query('UPDATE orders SET total_amount = $1 WHERE id = $2', [totalAmount, orderId]);
+
+    await client.query('COMMIT');
+
+    const finalOrder = await client.query(`
+      SELECT o.*, u.username as created_by_username
+      FROM orders o
+      LEFT JOIN users u ON o.created_by = u.id
+      WHERE o.id = $1
+    `, [orderId]);
+
+    const itemsResult = await client.query(`
+      SELECT oi.*, m.name as menu_name
+      FROM order_items oi
+      LEFT JOIN menus m ON oi.menu_id = m.id
+      WHERE oi.order_id = $1
+    `, [orderId]);
+
+    res.json({ ...finalOrder.rows[0], items: itemsResult.rows });
+  } catch (error: any) {
+    await client.query('ROLLBACK');
+    console.error('Update order error:', error);
+    res.status(500).json({ error: error.message || 'Internal server error' });
+  } finally {
+    client.release();
+  }
+});
+
 // Delete order (admin only)
 router.delete('/:id', authorize(Permission.ORDERS), async (req, res) => {
   try {

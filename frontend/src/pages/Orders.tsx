@@ -8,6 +8,9 @@ export const Orders = () => {
   const [menus, setMenus] = useState<MenuItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   
+  // Filter State
+  const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  
   // POS Mode State
   const [isPOSMode, setIsPOSMode] = useState(false);
   const [activeCategory, setActiveCategory] = useState<string>('ทั้งหมด');
@@ -21,6 +24,10 @@ export const Orders = () => {
     quantity: 1,
     notes: ''
   });
+
+  // Order Details Modal State
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [editingOrderId, setEditingOrderId] = useState<number | null>(null);
 
   // Form Data (Customer Info)
   const [customerName, setCustomerName] = useState('');
@@ -87,6 +94,34 @@ export const Orders = () => {
     setCartItems(newItems);
   };
 
+  const handleCancelOrder = async (orderId: number) => {
+    if (!window.confirm('Are you sure you want to cancel this order?')) return;
+    try {
+      await ordersAPI.cancel(orderId);
+      setSelectedOrder(null);
+      await loadData();
+      alert('Order cancelled successfully');
+    } catch (err: any) {
+      alert(err.response?.data?.error || 'Failed to cancel order');
+    }
+  };
+
+  const handleEditOrder = (order: Order) => {
+    // Populate POS state
+    setCustomerName(order.customer_name || '');
+    setOrderNotes(order.notes || '');
+    setCartItems(order.items?.map(item => ({
+      menu_id: item.menu_id,
+      quantity: item.quantity,
+      notes: item.notes || '',
+      menu_name: item.menu_name || ''
+    })) || []);
+    
+    setEditingOrderId(order.id);
+    setSelectedOrder(null);
+    setIsPOSMode(true);
+  };
+
   const handleSubmitOrder = async () => {
     if (cartItems.length === 0) {
       alert('Please add at least one item');
@@ -94,15 +129,29 @@ export const Orders = () => {
     }
 
     try {
-      await ordersAPI.create({
-        customer_name: customerName,
-        notes: orderNotes,
-        items: cartItems.map(item => ({
-          menu_id: item.menu_id,
-          quantity: item.quantity,
-          notes: item.notes
-        }))
-      });
+      if (editingOrderId) {
+        await ordersAPI.update(editingOrderId, {
+          customer_name: customerName,
+          notes: orderNotes,
+          items: cartItems.map(item => ({
+            menu_id: item.menu_id,
+            quantity: item.quantity,
+            notes: item.notes
+          }))
+        });
+        alert('Order updated successfully');
+      } else {
+        await ordersAPI.create({
+          customer_name: customerName,
+          notes: orderNotes,
+          items: cartItems.map(item => ({
+            menu_id: item.menu_id,
+            quantity: item.quantity,
+            notes: item.notes
+          }))
+        });
+        alert('Order created successfully');
+      }
       
       // Reset State
       setCartItems([]);
@@ -110,11 +159,11 @@ export const Orders = () => {
       setOrderNotes('');
       setShowCart(false);
       setIsPOSMode(false);
+      setEditingOrderId(null);
       
       await loadData();
-      alert('Order created successfully');
     } catch (err: any) {
-      alert(err.response?.data?.error || 'Failed to create order');
+      alert(err.response?.data?.error || 'Failed to save order');
     }
   };
 
@@ -128,22 +177,26 @@ export const Orders = () => {
     );
   }
 
-
+  const filteredOrders = statusFilter === 'ALL' 
+    ? orders 
+    : orders.filter(order => order.status === statusFilter);
 
   // NORMAL ORDERS LIST VIEW
   return (
     <Layout>
       {/* POS MODAL POPUP */}
       {isPOSMode && (
-        <div className="modal-backdrop" onClick={() => setIsPOSMode(false)}>
+        <div className="modal-backdrop" onClick={() => { setIsPOSMode(false); setEditingOrderId(null); setCartItems([]); setCustomerName(''); setOrderNotes(''); }}>
           <div className="modal" style={{ maxWidth: '600px', width: '95%', height: '85vh', display: 'flex', flexDirection: 'column', backgroundColor: 'var(--bg-primary)', position: 'relative', overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
             
             {/* POS Header */}
             <div style={{ padding: '1rem', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', backgroundColor: 'var(--bg-secondary)', gap: '1rem' }}>
-              <button onClick={() => setIsPOSMode(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)' }}>
+              <button onClick={() => { setIsPOSMode(false); setEditingOrderId(null); setCartItems([]); setCustomerName(''); setOrderNotes(''); }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)' }}>
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
               </button>
-              <div style={{ flex: 1, fontSize: '1.125rem', fontWeight: 'bold' }}>สร้างออเดอร์ใหม่</div>
+              <div style={{ flex: 1, fontSize: '1.125rem', fontWeight: 'bold' }}>
+                {editingOrderId ? 'แก้ไขออเดอร์' : 'สร้างออเดอร์ใหม่'}
+              </div>
               <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
                 {new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}
               </div>
@@ -302,6 +355,60 @@ export const Orders = () => {
         </div>
       )}
 
+      {/* Order Details Modal */}
+      {selectedOrder && (
+        <div className="modal-backdrop" onClick={() => setSelectedOrder(null)}>
+          <div className="modal" style={{ maxWidth: '500px', width: '90%' }} onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 className="modal-title">Order Details: {selectedOrder.order_number}</h3>
+              <button onClick={() => setSelectedOrder(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)' }}>
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+              </button>
+            </div>
+            <div className="modal-body">
+              <div style={{ marginBottom: '1rem' }}>
+                <strong>Customer:</strong> {selectedOrder.customer_name || 'No customer name'} <br />
+                <strong>Status:</strong> <span className={`badge ${selectedOrder.status === 'COMPLETED' ? 'badge-success' : selectedOrder.status === 'IN_PRODUCTION' ? 'badge-primary' : selectedOrder.status === 'CANCELLED' ? 'badge-danger' : 'badge-secondary'}`} style={{ marginLeft: '0.5rem' }}>{selectedOrder.status}</span> <br />
+                <strong>Date:</strong> {new Date(selectedOrder.created_at).toLocaleString()} <br />
+                <strong>Notes:</strong> {selectedOrder.notes || '-'}
+              </div>
+              
+              <div style={{ fontWeight: '600', marginBottom: '0.5rem' }}>Items:</div>
+              <div style={{ backgroundColor: 'var(--bg-tertiary)', padding: '1rem', borderRadius: '0.5rem', marginBottom: '1rem' }}>
+                {selectedOrder.items && selectedOrder.items.length > 0 ? (
+                  <ul style={{ margin: 0, paddingLeft: '1.25rem' }}>
+                    {selectedOrder.items.map(item => (
+                      <li key={item.id} style={{ marginBottom: '0.25rem' }}>
+                        {item.menu_name} <span style={{ color: 'var(--primary)' }}>x{item.quantity}</span>
+                        {item.notes && <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Note: {item.notes}</div>}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <div style={{ color: 'var(--text-secondary)' }}>No items</div>
+                )}
+              </div>
+            </div>
+            <div className="modal-footer" style={{ justifyContent: 'space-between' }}>
+              <button 
+                className="btn btn-danger" 
+                onClick={() => handleCancelOrder(selectedOrder.id)}
+                disabled={selectedOrder.status === 'CANCELLED' || selectedOrder.status === 'COMPLETED'}
+              >
+                Cancel Order
+              </button>
+              <button 
+                className="btn btn-primary" 
+                onClick={() => handleEditOrder(selectedOrder)}
+                disabled={selectedOrder.status === 'CANCELLED' || selectedOrder.status === 'COMPLETED'}
+              >
+                Edit Order
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="page-header">
         <h1 className="page-title">Orders</h1>
         <button
@@ -313,71 +420,80 @@ export const Orders = () => {
       </div>
 
       <div className="card">
-        <h2 className="card-header">All Orders</h2>
-        {orders.length === 0 ? (
+        <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '1rem' }}>
+          <h2 style={{ margin: 0 }}>All Orders</h2>
+          <div style={{ display: 'flex', gap: '0.5rem', overflowX: 'auto', paddingBottom: '4px', scrollbarWidth: 'none' }}>
+            {[
+              { value: 'ALL', label: 'All Status' },
+              { value: 'PENDING', label: 'Pending' },
+              { value: 'IN_PRODUCTION', label: 'In Production' },
+              { value: 'COMPLETED', label: 'Completed' },
+              { value: 'CANCELLED', label: 'Cancelled' }
+            ].map(status => (
+              <button
+                key={status.value}
+                onClick={() => setStatusFilter(status.value)}
+                className={`badge ${statusFilter === status.value ? 'badge-primary' : 'badge-secondary'}`}
+                style={{ 
+                  padding: '0.5rem 1rem', 
+                  fontSize: '0.875rem', 
+                  cursor: 'pointer', 
+                  borderRadius: '20px', 
+                  border: statusFilter === status.value ? 'none' : '1px solid var(--border-color)',
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                {status.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {filteredOrders.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)' }}>
-            No orders yet
+            No orders found
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            {orders.map(order => (
-              <div
-                key={order.id}
-                className="card"
-                style={{ padding: '1.25rem', backgroundColor: 'var(--bg-tertiary)' }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1rem' }}>
-                  <div>
-                    <div style={{ fontWeight: '600', fontSize: '1.125rem', marginBottom: '0.25rem' }}>
-                      {order.order_number}
-                    </div>
-                    <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-                      {order.customer_name || 'No customer name'} • Created by {order.created_by_username}
-                    </div>
-                  </div>
-                  <div style={{ textAlign: 'right' }}>
-                    <span className={`badge ${
-                      order.status === 'COMPLETED' ? 'badge-success' :
-                      order.status === 'IN_PRODUCTION' ? 'badge-primary' :
-                      'badge-secondary'
-                    }`}>
-                      {order.status}
-                    </span>
-                  </div>
-                </div>
-
-                {order.notes && (
-                  <div style={{ marginBottom: '0.75rem', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-                    Notes: {order.notes}
-                  </div>
-                )}
-
-                {order.items && order.items.length > 0 && (
-                  <div>
-                    <div style={{ fontSize: '0.875rem', fontWeight: '600', marginBottom: '0.5rem' }}>
-                      Items:
-                    </div>
-                    {order.items.map(item => (
-                      <div
-                        key={item.id}
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          padding: '0.5rem 0',
-                          fontSize: '0.875rem'
-                        }}
-                      >
-                        <span>{item.menu_name} x{item.quantity}</span>
+          <div className="table-container">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Order Number</th>
+                  <th>Customer</th>
+                  <th>Status</th>
+                  <th>Date</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredOrders.map(order => (
+                  <tr 
+                    key={order.id} 
+                    onClick={() => setSelectedOrder(order)}
+                    style={{ cursor: 'pointer' }}
+                    className="table-row-hover"
+                  >
+                    <td style={{ fontWeight: '600' }}>{order.order_number}</td>
+                    <td>
+                      <div>{order.customer_name || 'No customer name'}</div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                        Created by {order.created_by_username}
                       </div>
-                    ))}
-                  </div>
-                )}
-
-                <div style={{ marginTop: '0.75rem', fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
-                  {new Date(order.created_at).toLocaleString()}
-                </div>
-              </div>
-            ))}
+                    </td>
+                    <td>
+                      <span className={`badge ${
+                        order.status === 'COMPLETED' ? 'badge-success' :
+                        order.status === 'IN_PRODUCTION' ? 'badge-primary' :
+                        'badge-secondary'
+                      }`}>
+                        {order.status}
+                      </span>
+                    </td>
+                    <td style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
+                      {new Date(order.created_at).toLocaleString()}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </div>
